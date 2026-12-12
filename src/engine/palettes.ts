@@ -1,3 +1,5 @@
+import { hexToRgb } from './color';
+
 /**
  * 厳選パレット。どの色を選んでも調和するよう、アクリルポーリングの
  * 定番配色からキャンバスの色（paper）と絵の具5色（inks）の組を
@@ -95,4 +97,22 @@ export const DEFAULT_PALETTE: Palette = UMI;
 
 export function findPalette(id: string): Palette {
   return PALETTES.find((palette) => palette.id === id) ?? DEFAULT_PALETTE;
+}
+
+/** ひっかきの線に使う、紙とインクのうちいちばん暗い色と明るい色 */
+export function contrastPair(palette: Palette): {
+  dark: string;
+  light: string;
+} {
+  const colors = [palette.paper, ...palette.inks];
+  const byLuminance = colors.toSorted((a, b) => luminance(a) - luminance(b));
+  return {
+    dark: byLuminance[0] ?? palette.paper,
+    light: byLuminance.at(-1) ?? palette.paper,
+  };
+}
+
+function luminance(hex: string): number {
+  const { r, g, b } = hexToRgb(hex);
+  return 0.299 * r + 0.587 * g + 0.114 * b;
 }
