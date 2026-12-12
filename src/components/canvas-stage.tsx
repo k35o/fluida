@@ -1,39 +1,37 @@
 import type { PointerEvent } from 'react';
 import { useCallback } from 'react';
 
-import { ART_SIZE } from '../engine/session';
-import type { FluidSession, GestureConfig, Tool } from '../engine/session';
+import type { PaintSession } from '../engine/session';
+import type { Point, StrokeStyle } from '../engine/stroke';
 
 import styles from './canvas-stage.module.css';
 
 type CanvasStageProps = {
-  session: FluidSession;
-  tool: Tool;
+  session: PaintSession;
   paper: string;
   showWelcome: boolean;
   unsupported: boolean;
-  buildConfig: () => GestureConfig;
+  styleForStroke: () => StrokeStyle;
 };
 
-function toArtPoint(
+function toPoint(
   canvas: HTMLCanvasElement,
   clientX: number,
   clientY: number,
-): { x: number; y: number } {
+): Point {
   const rect = canvas.getBoundingClientRect();
   return {
-    x: ((clientX - rect.left) / rect.width) * ART_SIZE,
-    y: ((clientY - rect.top) / rect.height) * ART_SIZE,
+    x: (clientX - rect.left) / rect.width,
+    y: (clientY - rect.top) / rect.height,
   };
 }
 
 export function CanvasStage({
   session,
-  tool,
   paper,
   showWelcome,
   unsupported,
-  buildConfig,
+  styleForStroke,
 }: CanvasStageProps) {
   const attachCanvas = useCallback(
     (node: HTMLCanvasElement | null) => {
@@ -50,8 +48,10 @@ export function CanvasStage({
     } catch {
       // ポインタが既に非アクティブな場合（合成イベント等）は捕捉なしで続行する
     }
-    const point = toArtPoint(event.currentTarget, event.clientX, event.clientY);
-    session.beginGesture(tool, point.x, point.y, buildConfig());
+    session.beginStroke(
+      styleForStroke(),
+      toPoint(event.currentTarget, event.clientX, event.clientY),
+    );
   };
 
   const handlePointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
@@ -62,45 +62,49 @@ export function CanvasStage({
       typeof event.nativeEvent.getCoalescedEvents === 'function'
         ? event.nativeEvent.getCoalescedEvents()
         : [];
-    for (const move of moves.length > 0 ? moves : [event.nativeEvent]) {
-      const point = toArtPoint(canvas, move.clientX, move.clientY);
-      session.moveGesture(point.x, point.y);
-    }
+    session.extendStroke(
+      (moves.length > 0 ? moves : [event.nativeEvent]).map((move) =>
+        toPoint(canvas, move.clientX, move.clientY),
+      ),
+    );
   };
 
-  const endGesture = () => {
-    session.endGesture();
+  const endStroke = () => {
+    session.endStroke();
   };
 
   return (
     <div className={styles.root}>
       <canvas
         ref={attachCanvas}
-        aria-label="えのぐあそびのキャンバス。ポインターでえのぐを落としたり流したりして模様を描く"
+        aria-label="えのぐあそびのキャンバス。ポインターでえのぐをのせたり、へらでのばしたり、ひっかいたりして描く"
         className={styles.canvas}
         style={{ backgroundColor: paper }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
-        onPointerUp={endGesture}
-        onPointerCancel={endGesture}
-        onLostPointerCapture={endGesture}
+        onPointerUp={endStroke}
+        onPointerCancel={endStroke}
+        onLostPointerCapture={endStroke}
       />
       <div
         aria-hidden
         className={styles.welcome}
         data-visible={showWelcome && !unsupported}
       >
-        <p className={styles.welcomeTitle}>とぷん、とひと滴おとしてみよう</p>
+        <p className={styles.welcomeTitle}>
+          えのぐをのせて、へらでのばしてみよう
+        </p>
         <p className={styles.welcomeNote}>
-          「おまかせで描く」から始めるのもおすすめ
+          さいごに「ひっかき」で線を入れると、絵がしまる
         </p>
       </div>
       {unsupported ? (
         <div className={styles.unsupported}>
           <p className={styles.unsupportedText}>
-            お使いのブラウザでは WebGL2 が利用できないため、
-            <br />
-            えのぐあそびができません。最新のブラウザでお試しください。
+            このブラウザでは WebGPU が使えないため、描けません。
+          </p>
+          <p className={styles.unsupportedText}>
+            iOS 26 以降の Safari か、Chrome でお試しください。
           </p>
         </div>
       ) : null}

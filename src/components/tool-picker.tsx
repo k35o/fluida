@@ -1,6 +1,7 @@
-import { Droplet, Tornado, Waves, Wind } from 'lucide-react';
+import { Paintbrush, Signature, Slice } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 
-import type { Tool } from '../engine/session';
+import type { Tool } from '../engine/stroke';
 
 import picker from './picker.module.css';
 import styles from './tool-picker.module.css';
@@ -11,11 +12,14 @@ type ToolPickerProps = {
 };
 
 const TOOLS = [
-  { id: 'drop', label: 'しずく', icon: Droplet },
-  { id: 'flow', label: 'ながし', icon: Waves },
-  { id: 'comb', label: 'くし', icon: Wind },
-  { id: 'vortex', label: 'うず', icon: Tornado },
-] as const;
+  { id: 'place', label: 'のせる', icon: Paintbrush },
+  { id: 'knife', label: 'へら', icon: Slice },
+  { id: 'scratch', label: 'ひっかき', icon: Signature },
+] as const satisfies ReadonlyArray<{
+  id: Tool;
+  label: string;
+  icon: LucideIcon;
+}>;
 
 export function ToolPicker({ tool, onToolChange }: ToolPickerProps) {
   return (

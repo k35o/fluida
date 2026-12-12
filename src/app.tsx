@@ -4,10 +4,10 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { CanvasStage } from './components/canvas-stage';
 import { ControlPanel } from './components/control-panel';
-import { DEFAULT_PALETTE, findPalette } from './engine/palettes';
+import { contrastPair, DEFAULT_PALETTE, findPalette } from './engine/palettes';
 import type { InkChoice } from './engine/palettes';
-import { FluidSession } from './engine/session';
-import type { GestureConfig, Tool } from './engine/session';
+import { PaintSession } from './engine/session';
+import type { Size, StrokeStyle, Tool } from './engine/stroke';
 import { saveOrShareImage } from './helpers/share-image';
 import {
   CUSTOM_PALETTE_ID,
@@ -16,12 +16,11 @@ import {
 
 import styles from './app.module.css';
 
-const HINTS: Record<Tool, string> = {
-  drop: 'とん、とタップでしずくがひろがる。おしたまま動かすと連なる',
-  flow: 'ゆっくりなぞると、もようが流れる',
-  comb: 'すーっと引くと、画面ぜんたいに櫛目がはしる',
-  vortex: 'まるく回すように動かすと、渦がまきおこる',
-};
+const HINTS = {
+  place: 'なぞると、えのぐがのる',
+  knife: 'えのぐの上からなぞると、へらで運んでのばせる',
+  scratch: 'なぞると、細い線をひっかける',
+} satisfies Record<Tool, string>;
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
@@ -42,17 +41,12 @@ export function App() {
   // 一度だけ作って差し替えないので setter を持たない。render 中に ref を読む遅延初期化は
   // React Compiler の規則に触れる
   // oxlint-disable-next-line react/hook-use-state
-  const [session] = useState(() => new FluidSession(DEFAULT_PALETTE.paper));
+  const [session] = useState(() => new PaintSession(DEFAULT_PALETTE.paper));
 
-  const [tool, setTool] = useState<Tool>('drop');
+  const [tool, setTool] = useState<Tool>('place');
+  const [size, setSize] = useState<Size>('medium');
   const [paletteId, setPaletteId] = useState(DEFAULT_PALETTE.id);
   const [ink, setInk] = useState<InkChoice>('auto');
-  const [params, setParams] = useState<Record<Tool, number>>({
-    drop: 48,
-    flow: 110,
-    comb: 120,
-    vortex: 220,
-  });
   const inkCursor = useRef(0);
 
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
@@ -78,19 +72,34 @@ export function App() {
     };
   }, [session]);
 
-  const buildConfig = (): GestureConfig => ({
-    value: params[tool],
-    nextColor: () => {
-      if (ink === 'paper') return palette.paper;
-      if (typeof ink === 'number') {
-        return palette.inks[ink] ?? palette.paper;
+  const nextColor = (): string => {
+    if (ink === 'paper') return palette.paper;
+    if (typeof ink === 'number') {
+      return palette.inks[ink] ?? palette.paper;
+    }
+    const color =
+      palette.inks[inkCursor.current % palette.inks.length] ?? palette.paper;
+    inkCursor.current += 1;
+    return color;
+  };
+
+  const styleForStroke = (): StrokeStyle => {
+    switch (tool) {
+      case 'place': {
+        return { tool, size, color: nextColor() };
       }
-      const color =
-        palette.inks[inkCursor.current % palette.inks.length] ?? palette.paper;
-      inkCursor.current += 1;
-      return color;
-    },
-  });
+      case 'knife': {
+        return { tool, size };
+      }
+      case 'scratch': {
+        return { tool, size, ...contrastPair(palette) };
+      }
+      default: {
+        const unexpected: never = tool;
+        throw new Error(`未対応の道具: ${String(unexpected)}`);
+      }
+    }
+  };
 
   const handlePaletteChange = (id: string) => {
     setPaletteId(id);
@@ -180,12 +189,11 @@ export function App() {
           <section className={styles.stage}>
             <div className={styles.canvasFrame}>
               <CanvasStage
-                buildConfig={buildConfig}
                 paper={palette.paper}
                 session={session}
                 showWelcome={snapshot.isEmpty && !snapshot.canUndo}
-                tool={tool}
-                unsupported={snapshot.unsupported}
+                styleForStroke={styleForStroke}
+                unsupported={snapshot.status === 'unsupported'}
               />
             </div>
             <p className={styles.hint}>{HINTS[tool]}</p>
@@ -196,17 +204,12 @@ export function App() {
               ink={ink}
               palette={palette}
               paletteId={paletteId}
-              params={params}
+              size={size}
               tool={tool}
-              onAuto={() => {
-                session.applyAuto(palette);
-              }}
               onCustomChange={handleCustomChange}
               onInkChange={setInk}
-              onParamChange={(target, value) => {
-                setParams((prev) => ({ ...prev, [target]: value }));
-              }}
               onPaletteChange={handlePaletteChange}
+              onSizeChange={setSize}
               onToolChange={setTool}
             />
           </div>
