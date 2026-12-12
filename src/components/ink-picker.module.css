@@ -21,4 +21,5 @@
   color: var(--color-fg-subtle);
   font-size: var(--font-size-xs);
   line-height: var(--line-height-relaxed);
+  word-break: auto-phrase;
 }
