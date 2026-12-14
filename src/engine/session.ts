@@ -1,10 +1,12 @@
+import { generateAuto } from './auto';
 import { hexToRgb } from './color';
 import type { RGB } from './color';
 import { Painter } from './gpu/painter';
 import type { StrokeParams } from './gpu/painter';
 import { commit, EMPTY_HISTORY, redo, undo, visibleStrokes } from './history';
 import type { History, Operation } from './history';
-import { LONG_EDGE_PIXELS } from './shape';
+import type { Palette } from './palettes';
+import { LONG_EDGE_PIXELS, shapeExtent } from './shape';
 import type { Shape } from './shape';
 import { KNIFE_REACH, STROKE_RADIUS } from './stroke';
 import type { Point, Stroke, StrokeStyle } from './stroke';
@@ -150,7 +152,7 @@ export class PaintSession {
     this.active = null;
     if (active.trace.started) {
       this.history = commit(this.history, {
-        kind: 'stroke',
+        kind: 'draw',
         stroke: active.stroke,
       });
     }
@@ -177,11 +179,13 @@ export class PaintSession {
   }
 
   clear(): void {
-    if (this.active || visibleStrokes(this.history).length === 0) return;
-    const operation: Operation = { kind: 'clear' };
-    this.history = commit(this.history, operation);
-    this.apply(operation);
-    this.updateSnapshot();
+    if (visibleStrokes(this.history).length === 0) return;
+    this.replace([]);
+  }
+
+  /** いまの絵を、おまかせの絵に置き換える */
+  drawAuto(palette: Palette): void {
+    this.replace(generateAuto(palette, shapeExtent(this.shape), randomSeed()));
   }
 
   /** 長い辺を longEdge ピクセルにした PNG */
@@ -192,16 +196,27 @@ export class PaintSession {
     return this.painter.exportPng(longEdge);
   }
 
+  private replace(strokes: readonly Stroke[]): void {
+    if (this.active) return;
+    const operation: Operation = { kind: 'replace', strokes };
+    this.history = commit(this.history, operation);
+    this.apply(operation);
+    this.updateSnapshot();
+  }
+
   private apply(operation: Operation): void {
     const { painter } = this;
     if (!painter) return;
     switch (operation.kind) {
-      case 'stroke': {
+      case 'draw': {
         drawBatch(painter, operation.stroke, traceFor(operation.stroke));
         break;
       }
-      case 'clear': {
+      case 'replace': {
         painter.clear();
+        for (const stroke of operation.strokes) {
+          drawBatch(painter, stroke, traceFor(stroke));
+        }
         break;
       }
       default: {

@@ -116,6 +116,14 @@ export function App() {
     }
   };
 
+  const handleAuto = () => {
+    const replaced = !snapshot.isEmpty;
+    session.drawAuto(palette);
+    if (replaced) {
+      openToast('info', 'おまかせの絵に置き換えました。「もどす」で戻せます');
+    }
+  };
+
   const handleSave = async () => {
     try {
       const blob = await session.exportPng();
@@ -204,6 +212,7 @@ export function App() {
               customPalette={customPalette}
               shape={snapshot.shape}
               shapeLocked={!snapshot.isEmpty}
+              onAuto={handleAuto}
               onShapeChange={(shape) => {
                 session.setShape(shape);
               }}

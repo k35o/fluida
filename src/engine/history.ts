@@ -1,6 +1,12 @@
 import type { Stroke } from './stroke';
 
-export type Operation = { kind: 'stroke'; stroke: Stroke } | { kind: 'clear' };
+/**
+ * 絵を変える操作。draw はひと筆を描き足し、replace は絵をまるごと置き換える。
+ * まっさらにするのは、空の絵への置き換え。
+ */
+export type Operation =
+  | { kind: 'draw'; stroke: Stroke }
+  | { kind: 'replace'; strokes: readonly Stroke[] };
 
 export type History = {
   readonly done: readonly Operation[];
@@ -35,12 +41,12 @@ export function visibleStrokes(history: History): Stroke[] {
   const strokes: Stroke[] = [];
   for (const operation of history.done) {
     switch (operation.kind) {
-      case 'stroke': {
+      case 'draw': {
         strokes.push(operation.stroke);
         break;
       }
-      case 'clear': {
-        strokes.length = 0;
+      case 'replace': {
+        strokes.splice(0, strokes.length, ...operation.strokes);
         break;
       }
       default: {

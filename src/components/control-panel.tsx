@@ -1,4 +1,4 @@
-import { Card, Separator } from '@k8ordo/ui';
+import { Button, Card, Separator, SparklesIcon } from '@k8ordo/ui';
 
 import type { InkChoice, Palette, PaletteColors } from '../engine/palettes';
 import type { Shape } from '../engine/shape';
@@ -28,6 +28,7 @@ type ControlPanelProps = {
   onCustomChange: (colors: PaletteColors) => void;
   ink: InkChoice;
   onInkChange: (ink: InkChoice) => void;
+  onAuto: () => void;
 };
 
 export function ControlPanel({
@@ -45,6 +46,7 @@ export function ControlPanel({
   onCustomChange,
   ink,
   onInkChange,
+  onAuto,
 }: ControlPanelProps) {
   return (
     <Card>
@@ -74,6 +76,16 @@ export function ControlPanel({
           ) : null}
           <InkPicker ink={ink} palette={palette} onInkChange={onInkChange} />
         </div>
+        <Separator color="subtle" orientation="horizontal" />
+        <Button
+          color="primary"
+          fullWidth
+          size="md"
+          startIcon={<SparklesIcon size="sm" />}
+          onClick={onAuto}
+        >
+          おまかせで描く
+        </Button>
       </div>
     </Card>
   );
