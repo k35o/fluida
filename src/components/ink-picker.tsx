@@ -17,7 +17,7 @@ export function InkPicker({ palette, ink, onInkChange }: InkPickerProps) {
       <div className={styles.row}>
         <label className={`${picker.option} ${styles.cycle}`}>
           <input
-            aria-label="じゅんばん（ひと滴ごとに色がめぐる）"
+            aria-label="じゅんばん（塗るたびに色がめぐる）"
             checked={ink === 'auto'}
             className={picker.srOnly}
             name="ink"
@@ -68,7 +68,7 @@ export function InkPicker({ palette, ink, onInkChange }: InkPickerProps) {
         </label>
       </div>
       <p className={styles.note}>
-        ひと滴ごとに色がめぐる「じゅんばん」がおすすめ。右端はキャンバスの色
+        塗るたびに色がめぐる「じゅんばん」がおすすめ。右端はキャンバスの色
       </p>
     </fieldset>
   );

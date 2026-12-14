@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { DEFAULT_PALETTE, findPalette, PALETTES } from './palettes';
+import {
+  contrastPair,
+  DEFAULT_PALETTE,
+  findPalette,
+  PALETTES,
+} from './palettes';
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/u;
 
@@ -30,5 +35,29 @@ describe('findPalette', () => {
 
   it('未知の id は既定のパレットにフォールバックする', () => {
     expect(findPalette('unknown')).toBe(DEFAULT_PALETTE);
+  });
+});
+
+describe('contrastPair', () => {
+  it('紙とインクのうち、いちばん暗い色と明るい色を選ぶ', () => {
+    expect(contrastPair(DEFAULT_PALETTE)).toStrictEqual({
+      dark: '#0f3a64',
+      light: '#ffffff',
+    });
+  });
+
+  it('紙がいちばん暗ければ紙の色を選ぶ', () => {
+    const palette = {
+      id: 'custom',
+      name: 'じぶんいろ',
+      description: '',
+      paper: '#101010',
+      inks: ['#808080', '#f0f0f0', '#404040', '#c0c0c0', '#606060'],
+    };
+
+    expect(contrastPair(palette)).toStrictEqual({
+      dark: '#101010',
+      light: '#f0f0f0',
+    });
   });
 });
