@@ -2,12 +2,15 @@ import type { PointerEvent } from 'react';
 import { useCallback } from 'react';
 
 import type { PaintSession } from '../engine/session';
+import { shapeExtent } from '../engine/shape';
+import type { Extent, Shape } from '../engine/shape';
 import type { Point, StrokeStyle } from '../engine/stroke';
 
 import styles from './canvas-stage.module.css';
 
 type CanvasStageProps = {
   session: PaintSession;
+  shape: Shape;
   paper: string;
   showWelcome: boolean;
   unsupported: boolean;
@@ -16,18 +19,20 @@ type CanvasStageProps = {
 
 function toPoint(
   canvas: HTMLCanvasElement,
+  extent: Extent,
   clientX: number,
   clientY: number,
 ): Point {
   const rect = canvas.getBoundingClientRect();
   return {
-    x: (clientX - rect.left) / rect.width,
-    y: (clientY - rect.top) / rect.height,
+    x: ((clientX - rect.left) / rect.width) * extent.width,
+    y: ((clientY - rect.top) / rect.height) * extent.height,
   };
 }
 
 export function CanvasStage({
   session,
+  shape,
   paper,
   showWelcome,
   unsupported,
@@ -41,6 +46,8 @@ export function CanvasStage({
     [session],
   );
 
+  const extent = shapeExtent(shape);
+
   const handlePointerDown = (event: PointerEvent<HTMLCanvasElement>) => {
     if (!event.isPrimary || event.button !== 0) return;
     try {
@@ -50,7 +57,7 @@ export function CanvasStage({
     }
     session.beginStroke(
       styleForStroke(),
-      toPoint(event.currentTarget, event.clientX, event.clientY),
+      toPoint(event.currentTarget, extent, event.clientX, event.clientY),
     );
   };
 
@@ -64,7 +71,7 @@ export function CanvasStage({
         : [];
     session.extendStroke(
       (moves.length > 0 ? moves : [event.nativeEvent]).map((move) =>
-        toPoint(canvas, move.clientX, move.clientY),
+        toPoint(canvas, extent, move.clientX, move.clientY),
       ),
     );
   };
@@ -74,7 +81,7 @@ export function CanvasStage({
   };
 
   return (
-    <div className={styles.root}>
+    <div className={styles.root} data-shape={shape}>
       <canvas
         ref={attachCanvas}
         aria-label="えのぐあそびのキャンバス。ポインターでえのぐをのせたり、へらでのばしたり、ひっかいたりして描く"

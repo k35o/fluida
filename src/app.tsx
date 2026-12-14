@@ -46,7 +46,9 @@ export function App() {
   // 一度だけ作って差し替えないので setter を持たない。render 中に ref を読む遅延初期化は
   // React Compiler の規則に触れる
   // oxlint-disable-next-line react/hook-use-state
-  const [session] = useState(() => new PaintSession(DEFAULT_PALETTE.paper));
+  const [session] = useState(
+    () => new PaintSession(DEFAULT_PALETTE.paper, 'square'),
+  );
 
   const [tool, setTool] = useState<Tool>('place');
   const [size, setSize] = useState<Size>('medium');
@@ -187,20 +189,24 @@ export function App() {
         </header>
         <main className={styles.main}>
           <section className={styles.stage}>
-            <div className={styles.canvasFrame}>
-              <CanvasStage
-                paper={palette.paper}
-                session={session}
-                showWelcome={snapshot.isEmpty && !snapshot.canUndo}
-                styleForStroke={styleForStroke}
-                unsupported={snapshot.status === 'unsupported'}
-              />
-            </div>
+            <CanvasStage
+              paper={palette.paper}
+              session={session}
+              shape={snapshot.shape}
+              showWelcome={snapshot.isEmpty && !snapshot.canUndo}
+              styleForStroke={styleForStroke}
+              unsupported={snapshot.status === 'unsupported'}
+            />
             <p className={styles.hint}>{HINTS[tool]}</p>
           </section>
           <div className={styles.panel}>
             <ControlPanel
               customPalette={customPalette}
+              shape={snapshot.shape}
+              shapeLocked={!snapshot.isEmpty}
+              onShapeChange={(shape) => {
+                session.setShape(shape);
+              }}
               ink={ink}
               palette={palette}
               paletteId={paletteId}
