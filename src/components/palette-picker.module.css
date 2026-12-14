@@ -42,3 +42,7 @@
   height: calc(var(--spacing) * 3.5);
   border-radius: var(--radius-full);
 }
+
+.accent {
+  margin-inline-start: calc(var(--spacing) * 1.5);
+}

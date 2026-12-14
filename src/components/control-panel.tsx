@@ -1,6 +1,6 @@
 import { Card, Separator } from '@k8ordo/ui';
 
-import type { InkChoice, Palette } from '../engine/palettes';
+import type { InkChoice, Palette, PaletteColors } from '../engine/palettes';
 import type { Size, Tool } from '../engine/stroke';
 import { CustomPaletteEditor } from './custom-palette-editor';
 import { InkPicker } from './ink-picker';
@@ -20,7 +20,7 @@ type ControlPanelProps = {
   /** 選択中のパレット（カスタム解決済み） */
   palette: Palette;
   customPalette: Palette;
-  onCustomChange: (paper: string, inks: readonly string[]) => void;
+  onCustomChange: (colors: PaletteColors) => void;
   ink: InkChoice;
   onInkChange: (ink: InkChoice) => void;
 };

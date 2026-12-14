@@ -1,56 +1,57 @@
 import { useState } from 'react';
 
 import { DEFAULT_PALETTE } from '../engine/palettes';
-import type { Palette } from '../engine/palettes';
+import type { Paints, Palette, PaletteColors } from '../engine/palettes';
 
 export const CUSTOM_PALETTE_ID = 'custom';
 
 const STORAGE_KEY = 'fluida:custom-palette';
 const HEX_COLOR = /^#[0-9a-f]{6}$/u;
 
-type StoredPalette = {
-  paper: string;
-  inks: string[];
-};
-
-function isStoredPalette(value: unknown): value is StoredPalette {
-  if (typeof value !== 'object' || value === null) return false;
-  const candidate = value as { paper?: unknown; inks?: unknown };
-  return (
-    typeof candidate.paper === 'string' &&
-    HEX_COLOR.test(candidate.paper) &&
-    Array.isArray(candidate.inks) &&
-    candidate.inks.length === DEFAULT_PALETTE.inks.length &&
-    candidate.inks.every(
-      (ink) => typeof ink === 'string' && HEX_COLOR.test(ink),
-    )
-  );
+function isColor(value: unknown): value is string {
+  return typeof value === 'string' && HEX_COLOR.test(value);
 }
 
-function loadStored(): StoredPalette | null {
+function parsePaints(value: unknown): Paints | null {
+  if (!Array.isArray(value) || value.length !== 4) return null;
+  const items: readonly unknown[] = value;
+  const [a, b, c, d] = items;
+  if (!isColor(a) || !isColor(b) || !isColor(c) || !isColor(d)) return null;
+  return [a, b, c, d];
+}
+
+function parseColors(value: unknown): PaletteColors | null {
+  if (typeof value !== 'object' || value === null) return null;
+  if (!('paper' in value) || !isColor(value.paper)) return null;
+  if (!('accent' in value) || !isColor(value.accent)) return null;
+  if (!('paints' in value)) return null;
+  const paints = parsePaints(value.paints);
+  if (!paints) return null;
+  return { paper: value.paper, paints, accent: value.accent };
+}
+
+function loadStored(): PaletteColors | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw === null) return null;
     const parsed: unknown = JSON.parse(raw);
-    return isStoredPalette(parsed) ? parsed : null;
+    return parseColors(parsed);
   } catch {
     return null;
   }
 }
 
 /**
- * じぶんでえらんだ色のパレット。localStorage に保存され、
+ * じぶんでえらんだ色のえのぐばこ。localStorage に保存され、
  * リロードしても残る。
  */
-export function useCustomPalette(): [
-  Palette,
-  (paper: string, inks: readonly string[]) => void,
-] {
-  const [stored, setStored] = useState<StoredPalette>(
+export function useCustomPalette(): [Palette, (colors: PaletteColors) => void] {
+  const [colors, setColors] = useState<PaletteColors>(
     () =>
       loadStored() ?? {
         paper: DEFAULT_PALETTE.paper,
-        inks: [...DEFAULT_PALETTE.inks],
+        paints: DEFAULT_PALETTE.paints,
+        accent: DEFAULT_PALETTE.accent,
       },
   );
 
@@ -58,13 +59,11 @@ export function useCustomPalette(): [
     id: CUSTOM_PALETTE_ID,
     name: 'じぶんいろ',
     description: 'じぶんでえらんだ色',
-    paper: stored.paper,
-    inks: stored.inks,
+    ...colors,
   };
 
-  const update = (paper: string, inks: readonly string[]) => {
-    const next: StoredPalette = { paper, inks: [...inks] };
-    setStored(next);
+  const update = (next: PaletteColors) => {
+    setColors(next);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     } catch {
