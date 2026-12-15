@@ -1,9 +1,7 @@
 import type { Artwork } from './artwork';
 import { generateAuto } from './auto';
 import { hexToRgb } from './color';
-import type { RGB } from './color';
 import { Painter } from './gpu/painter';
-import type { StrokeParams } from './gpu/painter';
 import {
   commit,
   EMPTY_HISTORY,
@@ -16,10 +14,9 @@ import type { History, Operation } from './history';
 import type { Palette } from './palettes';
 import { LONG_EDGE_PIXELS, shapeExtent } from './shape';
 import type { Shape } from './shape';
-import { KNIFE_REACH, STROKE_RADIUS } from './stroke';
 import type { Point, Stroke, StrokeStyle } from './stroke';
-import { StrokeTrace } from './stroke-trace';
-import type { Anchor } from './stroke-trace';
+import { drawBatch, traceFor } from './stroke-draw';
+import type { StrokeTrace } from './stroke-trace';
 
 export type SessionStatus = 'loading' | 'ready' | 'unsupported';
 
@@ -35,8 +32,6 @@ export type SessionSnapshot = {
 };
 
 type ActiveStroke = { stroke: Stroke; trace: StrokeTrace };
-
-const NO_COLOR: RGB = { r: 0, g: 0, b: 0 };
 
 /**
  * 1枚の絵のセッション。ひと筆ごとの記録を正本に持ち、WebGPU で描く。
@@ -358,52 +353,6 @@ export class PaintSession {
     this.snapshot = next;
     for (const listener of this.listeners) {
       listener();
-    }
-  }
-}
-
-function traceFor(stroke: Stroke): StrokeTrace {
-  return new StrokeTrace(
-    stroke.tool,
-    STROKE_RADIUS[stroke.tool][stroke.size],
-    stroke.points,
-  );
-}
-
-function drawBatch(painter: Painter, stroke: Stroke, trace: StrokeTrace): void {
-  const batch = trace.take();
-  if (!batch) return;
-  if (batch.first) painter.beginStroke(strokeParams(stroke, trace.anchor));
-  painter.drawSegments(batch.segments, batch.count);
-}
-
-function strokeParams(stroke: Stroke, anchor: Anchor | null): StrokeParams {
-  const radius = STROKE_RADIUS[stroke.tool][stroke.size];
-  const shared = {
-    tool: stroke.tool,
-    radius,
-    seed: stroke.seed,
-    reach: radius * KNIFE_REACH,
-    origin: anchor?.origin ?? stroke.points[0],
-    perp: anchor?.perp ?? { x: 0, y: 1 },
-  };
-  switch (stroke.tool) {
-    case 'place': {
-      return { ...shared, color: hexToRgb(stroke.color), light: NO_COLOR };
-    }
-    case 'knife': {
-      return { ...shared, color: NO_COLOR, light: NO_COLOR };
-    }
-    case 'scratch': {
-      return {
-        ...shared,
-        color: hexToRgb(stroke.dark),
-        light: hexToRgb(stroke.light),
-      };
-    }
-    default: {
-      const unexpected: never = stroke;
-      throw new Error(`未対応の道具: ${JSON.stringify(unexpected)}`);
     }
   }
 }
