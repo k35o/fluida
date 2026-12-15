@@ -6,6 +6,7 @@ import {
   findPalette,
   inkColor,
   PALETTES,
+  restorePalette,
   withPaint,
 } from './palettes';
 import type { Palette } from './palettes';
@@ -59,6 +60,25 @@ describe('inkColor', () => {
     expect(inkColor(GRAYS, 2, 0)).toBe('#404040');
     expect(inkColor(GRAYS, 'accent', 0)).toBe('#f0f0f0');
     expect(inkColor(GRAYS, 'paper', 0)).toBe('#101010');
+  });
+});
+
+describe('restorePalette', () => {
+  it('既定のえのぐばこは名前を引き継ぎ、色は残したものを使う', () => {
+    expect(restorePalette('forest', GRAYS)).toMatchObject({
+      id: 'forest',
+      name: 'もり',
+      paper: '#101010',
+      paints: ['#808080', '#c0c0c0', '#404040', '#606060'],
+      accent: '#f0f0f0',
+    });
+  });
+
+  it('知らない id は、じぶんいろになる', () => {
+    expect(restorePalette('unknown', GRAYS)).toMatchObject({
+      id: 'custom',
+      name: 'じぶんいろ',
+    });
   });
 });
 
