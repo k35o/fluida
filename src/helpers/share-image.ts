@@ -67,7 +67,8 @@ export async function saveOrShareImage(
   return 'downloaded';
 }
 
-function downloadBlob(blob: Blob, filename: string): void {
+/** blob を filename のファイルとしてダウンロードさせる */
+export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;

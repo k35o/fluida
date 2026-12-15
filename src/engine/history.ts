@@ -8,21 +8,29 @@ export type Operation =
   | { kind: 'draw'; stroke: Stroke }
   | { kind: 'replace'; strokes: readonly Stroke[] };
 
+/** base は開いたときの絵で、もどしてもこれより前には戻らない */
 export type History = {
+  readonly base: readonly Stroke[];
   readonly done: readonly Operation[];
   readonly undone: readonly Operation[];
 };
 
-export const EMPTY_HISTORY: History = { done: [], undone: [] };
+export const EMPTY_HISTORY: History = openHistory([]);
+
+/** strokes の絵から始まる履歴 */
+export function openHistory(strokes: readonly Stroke[]): History {
+  return { base: strokes, done: [], undone: [] };
+}
 
 export function commit(history: History, operation: Operation): History {
-  return { done: [...history.done, operation], undone: [] };
+  return { ...history, done: [...history.done, operation], undone: [] };
 }
 
 export function undo(history: History): History {
   const last = history.done.at(-1);
   if (last === undefined) return history;
   return {
+    ...history,
     done: history.done.slice(0, -1),
     undone: [...history.undone, last],
   };
@@ -32,13 +40,14 @@ export function redo(history: History): History {
   const next = history.undone.at(-1);
   if (next === undefined) return history;
   return {
+    ...history,
     done: [...history.done, next],
     undone: history.undone.slice(0, -1),
   };
 }
 
 export function visibleStrokes(history: History): Stroke[] {
-  const strokes: Stroke[] = [];
+  const strokes = [...history.base];
   for (const operation of history.done) {
     switch (operation.kind) {
       case 'draw': {

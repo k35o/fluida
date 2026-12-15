@@ -113,6 +113,35 @@ export function findPalette(id: string): Palette {
   return PALETTES.find((palette) => palette.id === id) ?? DEFAULT_PALETTE;
 }
 
+export const CUSTOM_PALETTE_ID = 'custom';
+
+/** colors でできた、じぶんいろのえのぐばこ */
+export function customPalette(colors: PaletteColors): Palette {
+  return {
+    id: CUSTOM_PALETTE_ID,
+    name: 'じぶんいろ',
+    description: 'じぶんでえらんだ色',
+    paper: colors.paper,
+    paints: colors.paints,
+    accent: colors.accent,
+  };
+}
+
+/**
+ * 絵に残した id と色から、えのぐばこを組み直す。色は残したものを使う。
+ * 知らない id は、じぶんいろとして扱う。
+ */
+export function restorePalette(id: string, colors: PaletteColors): Palette {
+  const preset = PALETTES.find((palette) => palette.id === id);
+  if (!preset) return customPalette(colors);
+  return {
+    ...preset,
+    paper: colors.paper,
+    paints: colors.paints,
+    accent: colors.accent,
+  };
+}
+
 /** index 番目のえのぐを color に差し替えた4色 */
 export function withPaint(
   paints: Paints,
@@ -168,4 +197,31 @@ export function contrastPair(palette: Palette): {
 function luminance(hex: string): number {
   const { r, g, b } = hexToRgb(hex);
   return 0.299 * r + 0.587 * g + 0.114 * b;
+}
+
+const HEX_COLOR = /^#[0-9a-f]{6}$/u;
+
+/** #rrggbb の形の色か */
+export function isHexColor(value: unknown): value is string {
+  return typeof value === 'string' && HEX_COLOR.test(value);
+}
+
+function parsePaints(value: unknown): Paints | null {
+  if (!Array.isArray(value) || value.length !== 4) return null;
+  const items: readonly unknown[] = value;
+  const [a, b, c, d] = items;
+  if (!isHexColor(a) || !isHexColor(b) || !isHexColor(c) || !isHexColor(d))
+    return null;
+  return [a, b, c, d];
+}
+
+/** 外から来た値を、えのぐばこの色として読む。読めなければ null */
+export function parsePaletteColors(value: unknown): PaletteColors | null {
+  if (typeof value !== 'object' || value === null) return null;
+  if (!('paper' in value) || !isHexColor(value.paper)) return null;
+  if (!('accent' in value) || !isHexColor(value.accent)) return null;
+  if (!('paints' in value)) return null;
+  const paints = parsePaints(value.paints);
+  if (!paints) return null;
+  return { paper: value.paper, paints, accent: value.accent };
 }

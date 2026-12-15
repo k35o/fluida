@@ -1,11 +1,15 @@
 import { Button, IconButton, useToast } from '@k8ordo/ui';
-import { Download, Eraser, Redo2, Undo2 } from 'lucide-react';
+import { Download, Eraser, Images, Redo2, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { CanvasStage } from './components/canvas-stage';
 import { ControlPanel } from './components/control-panel';
+import { Gallery } from './components/gallery';
+import { decodeArtwork, encodeArtwork } from './engine/artwork';
 import {
   contrastPair,
+  CUSTOM_PALETTE_ID,
+  customPalette,
   DEFAULT_PALETTE,
   findPalette,
   inkColor,
@@ -13,11 +17,10 @@ import {
 import type { InkChoice, PaletteColors } from './engine/palettes';
 import { PaintSession } from './engine/session';
 import type { Size, StrokeStyle, Tool } from './engine/stroke';
-import { saveOrShareImage } from './helpers/share-image';
-import {
-  CUSTOM_PALETTE_ID,
-  useCustomPalette,
-} from './hooks/use-custom-palette';
+import { downloadBlob, saveOrShareImage } from './helpers/share-image';
+import { useCustomPalette } from './hooks/use-custom-palette';
+import { ArtworkStore } from './library/artwork-store';
+import { Library } from './library/library';
 
 import styles from './app.module.css';
 
@@ -43,24 +46,52 @@ function timestamp(): string {
 }
 
 export function App() {
+  const { open: openToast } = useToast();
   // 一度だけ作って差し替えないので setter を持たない。render 中に ref を読む遅延初期化は
   // React Compiler の規則に触れる
   // oxlint-disable-next-line react/hook-use-state
   const [session] = useState(
-    () => new PaintSession(DEFAULT_PALETTE.paper, 'square'),
+    () =>
+      new PaintSession({
+        shape: 'square',
+        palette: DEFAULT_PALETTE,
+        strokes: [],
+      }),
+  );
+  // oxlint-disable-next-line react/hook-use-state
+  const [library] = useState(
+    () =>
+      new Library(() => ArtworkStore.open(), session, {
+        onSaveError: () => {
+          openToast('error', '絵を端末に残せませんでした');
+        },
+      }),
   );
 
   const [tool, setTool] = useState<Tool>('place');
   const [size, setSize] = useState<Size>('medium');
-  const [paletteId, setPaletteId] = useState(DEFAULT_PALETTE.id);
   const [ink, setInk] = useState<InkChoice>('auto');
+  const [galleryOpen, setGalleryOpen] = useState(false);
   const inkCursor = useRef(0);
 
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
-  const [customPalette, setCustomPalette] = useCustomPalette();
-  const palette =
-    paletteId === CUSTOM_PALETTE_ID ? customPalette : findPalette(paletteId);
-  const { open: openToast } = useToast();
+  const shelf = useSyncExternalStore(library.subscribe, library.getSnapshot);
+  const [storedCustom, saveCustom] = useCustomPalette();
+  const { palette } = snapshot;
+  const customPaletteShown =
+    palette.id === CUSTOM_PALETTE_ID ? palette : storedCustom;
+
+  useEffect(() => {
+    void library.start();
+    const flushWhenHidden = () => {
+      if (document.visibilityState === 'hidden') void library.flush();
+    };
+    document.addEventListener('visibilitychange', flushWhenHidden);
+    return () => {
+      document.removeEventListener('visibilitychange', flushWhenHidden);
+      library.stop();
+    };
+  }, [library]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -104,15 +135,69 @@ export function App() {
   };
 
   const handlePaletteChange = (id: string) => {
-    setPaletteId(id);
-    const next = id === CUSTOM_PALETTE_ID ? customPalette : findPalette(id);
-    session.setPaper(next.paper);
+    if (id === palette.id) return;
+    // 開いた絵のじぶんいろは、ほかのえのぐばこに替えても次に選んだとき戻るように残す
+    if (palette.id === CUSTOM_PALETTE_ID) {
+      const { paper, paints, accent } = palette;
+      saveCustom({ paper, paints, accent });
+    }
+    session.setPalette(
+      id === CUSTOM_PALETTE_ID ? storedCustom : findPalette(id),
+    );
   };
 
   const handleCustomChange = (colors: PaletteColors) => {
-    setCustomPalette(colors);
-    if (paletteId === CUSTOM_PALETTE_ID) {
-      session.setPaper(colors.paper);
+    saveCustom(colors);
+    session.setPalette(customPalette(colors));
+  };
+
+  const handleOpen = async (id: string) => {
+    setGalleryOpen(false);
+    if (id === shelf.currentId) return;
+    try {
+      await library.open(id);
+    } catch {
+      openToast('error', '絵を開けませんでした');
+    }
+  };
+
+  const handleNew = async () => {
+    setGalleryOpen(false);
+    await library.startNew();
+  };
+
+  const handleExport = async (id: string) => {
+    try {
+      const artwork = await library.read(id);
+      const blob = new Blob([JSON.stringify(encodeArtwork(artwork))], {
+        type: 'application/json',
+      });
+      downloadBlob(blob, `fluida-${timestamp()}.json`);
+    } catch {
+      openToast('error', 'ファイルに書き出せませんでした');
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    await library.remove(id);
+    openToast('info', '絵を消しました');
+  };
+
+  const handleImport = async (file: File) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(await file.text());
+    } catch {
+      openToast('error', '読めないファイルです');
+      return;
+    }
+    try {
+      const artwork = decodeArtwork(parsed);
+      setGalleryOpen(false);
+      await library.importArtwork(artwork);
+      openToast('success', 'ファイルの絵を開きました');
+    } catch {
+      openToast('error', 'このファイルの絵は読めません');
     }
   };
 
@@ -155,6 +240,15 @@ export function App() {
             <p className={styles.tagline}>ゆらして描く、えのぐあそび</p>
           </div>
           <div className={styles.actions}>
+            <IconButton
+              color="transparent"
+              label="これまでの絵"
+              onClick={() => {
+                setGalleryOpen(true);
+              }}
+            >
+              <Images aria-hidden size={20} />
+            </IconButton>
             <IconButton
               color="transparent"
               disabled={!snapshot.canUndo}
@@ -201,7 +295,11 @@ export function App() {
               paper={palette.paper}
               session={session}
               shape={snapshot.shape}
-              showWelcome={snapshot.isEmpty && !snapshot.canUndo}
+              showWelcome={
+                snapshot.isEmpty &&
+                !snapshot.canUndo &&
+                shelf.status !== 'loading'
+              }
               styleForStroke={styleForStroke}
               unsupported={snapshot.status === 'unsupported'}
             />
@@ -209,7 +307,7 @@ export function App() {
           </section>
           <div className={styles.panel}>
             <ControlPanel
-              customPalette={customPalette}
+              customPalette={customPaletteShown}
               shape={snapshot.shape}
               shapeLocked={!snapshot.isEmpty}
               onAuto={handleAuto}
@@ -218,7 +316,7 @@ export function App() {
               }}
               ink={ink}
               palette={palette}
-              paletteId={paletteId}
+              paletteId={palette.id}
               size={size}
               tool={tool}
               onCustomChange={handleCustomChange}
@@ -230,6 +328,18 @@ export function App() {
           </div>
         </main>
       </div>
+      <Gallery
+        isOpen={galleryOpen}
+        library={shelf}
+        onClose={() => {
+          setGalleryOpen(false);
+        }}
+        onDelete={handleDelete}
+        onExport={handleExport}
+        onImport={handleImport}
+        onNew={handleNew}
+        onOpen={handleOpen}
+      />
     </div>
   );
 }
