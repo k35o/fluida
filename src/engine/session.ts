@@ -1,9 +1,17 @@
+import type { Artwork } from './artwork';
 import { generateAuto } from './auto';
 import { hexToRgb } from './color';
 import type { RGB } from './color';
 import { Painter } from './gpu/painter';
 import type { StrokeParams } from './gpu/painter';
-import { commit, EMPTY_HISTORY, redo, undo, visibleStrokes } from './history';
+import {
+  commit,
+  EMPTY_HISTORY,
+  openHistory,
+  redo,
+  undo,
+  visibleStrokes,
+} from './history';
 import type { History, Operation } from './history';
 import type { Palette } from './palettes';
 import { LONG_EDGE_PIXELS, shapeExtent } from './shape';
@@ -18,6 +26,9 @@ export type SessionStatus = 'loading' | 'ready' | 'unsupported';
 export type SessionSnapshot = {
   status: SessionStatus;
   shape: Shape;
+  palette: Palette;
+  /** 絵を描き変えるたびに増える。開いただけでは増えない */
+  revision: number;
   canUndo: boolean;
   canRedo: boolean;
   isEmpty: boolean;
@@ -32,9 +43,10 @@ const NO_COLOR: RGB = { r: 0, g: 0, b: 0 };
  * React へは subscribe / getSnapshot で同期する。
  */
 export class PaintSession {
-  private paper: RGB;
+  private palette: Palette;
   private shape: Shape;
-  private history: History = EMPTY_HISTORY;
+  private history: History;
+  private revision = 0;
   private painter: Painter | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private status: SessionStatus = 'loading';
@@ -44,22 +56,26 @@ export class PaintSession {
   private readonly listeners = new Set<() => void>();
   private snapshot: SessionSnapshot;
 
-  constructor(paper: string, shape: Shape) {
-    this.paper = hexToRgb(paper);
-    this.shape = shape;
+  constructor(artwork: Artwork) {
+    this.palette = artwork.palette;
+    this.shape = artwork.shape;
+    this.history = openHistory(artwork.strokes);
     this.snapshot = {
       status: 'loading',
-      shape,
+      shape: artwork.shape,
+      palette: artwork.palette,
+      revision: 0,
       canUndo: false,
       canRedo: false,
-      isEmpty: true,
+      isEmpty: artwork.strokes.length === 0,
     };
   }
 
   attach(canvas: HTMLCanvasElement): () => void {
     let disposed = false;
     let observer: ResizeObserver | null = null;
-    void Painter.create(canvas, this.shape).then(
+    const { shape } = this;
+    void Painter.create(canvas, shape).then(
       (painter) => {
         if (disposed) {
           painter?.destroy();
@@ -71,7 +87,9 @@ export class PaintSession {
         }
         this.painter = painter;
         this.canvas = canvas;
-        painter.setPaper(this.paper);
+        // 作っているあいだに別の形の絵を開いていたら、その形に合わせる
+        if (this.shape !== shape) painter.setShape(this.shape);
+        painter.setPaper(hexToRgb(this.palette.paper));
         this.redraw();
         observer = new ResizeObserver(() => {
           this.resize();
@@ -97,11 +115,37 @@ export class PaintSession {
     };
   }
 
-  setPaper(color: string): void {
-    this.paper = hexToRgb(color);
-    this.painter?.setPaper(this.paper);
+  setPalette(palette: Palette): void {
+    if (palette === this.palette) return;
+    this.palette = palette;
+    this.painter?.setPaper(hexToRgb(palette.paper));
     // へらの溝とひっかきの色選びは紙の色を絵の具の層に焼き込むので、記録から描き直して揃える
     this.redraw();
+    this.edited();
+  }
+
+  /** 別の絵を開く。描きかけのひと筆と、もどす・やりなおすの履歴は捨てる */
+  open(artwork: Artwork): void {
+    this.active = null;
+    this.history = openHistory(artwork.strokes);
+    this.palette = artwork.palette;
+    this.painter?.setPaper(hexToRgb(artwork.palette.paper));
+    if (artwork.shape !== this.shape) {
+      this.shape = artwork.shape;
+      this.painter?.setShape(artwork.shape);
+      this.resize();
+    }
+    this.redraw();
+    this.updateSnapshot();
+  }
+
+  /** いま見えている絵 */
+  artwork(): Artwork {
+    return {
+      shape: this.shape,
+      palette: this.palette,
+      strokes: visibleStrokes(this.history),
+    };
   }
 
   /** 絵の形を変える。描きかけの絵があるときは変えない。描き直す前の履歴は消える */
@@ -117,7 +161,7 @@ export class PaintSession {
     this.history = EMPTY_HISTORY;
     this.painter?.setShape(shape);
     this.resize();
-    this.updateSnapshot();
+    this.edited();
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -155,6 +199,8 @@ export class PaintSession {
         kind: 'draw',
         stroke: active.stroke,
       });
+      this.edited();
+      return;
     }
     this.updateSnapshot();
   }
@@ -165,7 +211,7 @@ export class PaintSession {
     if (next === this.history) return;
     this.history = next;
     this.redraw();
-    this.updateSnapshot();
+    this.edited();
   }
 
   redo(): void {
@@ -175,7 +221,7 @@ export class PaintSession {
     if (next === this.history || operation === undefined) return;
     this.history = next;
     this.apply(operation);
-    this.updateSnapshot();
+    this.edited();
   }
 
   clear(): void {
@@ -201,7 +247,7 @@ export class PaintSession {
     const operation: Operation = { kind: 'replace', strokes };
     this.history = commit(this.history, operation);
     this.apply(operation);
-    this.updateSnapshot();
+    this.edited();
   }
 
   private apply(operation: Operation): void {
@@ -275,6 +321,11 @@ export class PaintSession {
     });
   }
 
+  private edited(): void {
+    this.revision += 1;
+    this.updateSnapshot();
+  }
+
   private setStatus(status: SessionStatus): void {
     this.status = status;
     this.updateSnapshot();
@@ -284,6 +335,8 @@ export class PaintSession {
     const next: SessionSnapshot = {
       status: this.status,
       shape: this.shape,
+      palette: this.palette,
+      revision: this.revision,
       canUndo: this.history.done.length > 0,
       canRedo: this.history.undone.length > 0,
       isEmpty:
@@ -294,6 +347,8 @@ export class PaintSession {
     if (
       next.status === prev.status &&
       next.shape === prev.shape &&
+      next.palette === prev.palette &&
+      next.revision === prev.revision &&
       next.canUndo === prev.canUndo &&
       next.canRedo === prev.canRedo &&
       next.isEmpty === prev.isEmpty

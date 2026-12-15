@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { commit, EMPTY_HISTORY, redo, undo, visibleStrokes } from './history';
+import {
+  commit,
+  EMPTY_HISTORY,
+  openHistory,
+  redo,
+  undo,
+  visibleStrokes,
+} from './history';
 import type { Stroke } from './stroke';
 
 const strokeA: Stroke = {
@@ -84,5 +91,13 @@ describe('history', () => {
   it('もどす操作がなければ何も変わらない', () => {
     expect(undo(EMPTY_HISTORY)).toBe(EMPTY_HISTORY);
     expect(redo(EMPTY_HISTORY)).toBe(EMPTY_HISTORY);
+  });
+
+  it('開いた絵はもどしても消えず、その上に描いたひと筆だけが戻る', () => {
+    const opened = openHistory([strokeA]);
+    const drawn = commit(opened, { kind: 'draw', stroke: strokeB });
+
+    expect(visibleStrokes(undo(opened))).toStrictEqual([strokeA]);
+    expect(visibleStrokes(undo(drawn))).toStrictEqual([strokeA]);
   });
 });
