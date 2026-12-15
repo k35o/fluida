@@ -1,9 +1,11 @@
 import { Button, IconButton, useToast } from '@k8ordo/ui';
-import { Download, Eraser, Redo2, Undo2 } from 'lucide-react';
+import { Download, Eraser, Images, Redo2, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { CanvasStage } from './components/canvas-stage';
 import { ControlPanel } from './components/control-panel';
+import { Gallery } from './components/gallery';
+import { decodeArtwork, encodeArtwork } from './engine/artwork';
 import {
   contrastPair,
   CUSTOM_PALETTE_ID,
@@ -15,8 +17,10 @@ import {
 import type { InkChoice, PaletteColors } from './engine/palettes';
 import { PaintSession } from './engine/session';
 import type { Size, StrokeStyle, Tool } from './engine/stroke';
-import { saveOrShareImage } from './helpers/share-image';
+import { downloadBlob, saveOrShareImage } from './helpers/share-image';
 import { useCustomPalette } from './hooks/use-custom-palette';
+import { ArtworkStore } from './library/artwork-store';
+import { Library } from './library/library';
 
 import styles from './app.module.css';
 
@@ -54,17 +58,40 @@ export function App() {
         strokes: [],
       }),
   );
+  // oxlint-disable-next-line react/hook-use-state
+  const [library] = useState(
+    () =>
+      new Library(() => ArtworkStore.open(), session, {
+        onSaveError: () => {
+          openToast('error', '絵を端末に残せませんでした');
+        },
+      }),
+  );
 
   const [tool, setTool] = useState<Tool>('place');
   const [size, setSize] = useState<Size>('medium');
   const [ink, setInk] = useState<InkChoice>('auto');
+  const [galleryOpen, setGalleryOpen] = useState(false);
   const inkCursor = useRef(0);
 
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
+  const shelf = useSyncExternalStore(library.subscribe, library.getSnapshot);
   const [storedCustom, saveCustom] = useCustomPalette();
   const { palette } = snapshot;
   const customPaletteShown =
     palette.id === CUSTOM_PALETTE_ID ? palette : storedCustom;
+
+  useEffect(() => {
+    void library.start();
+    const flushWhenHidden = () => {
+      if (document.visibilityState === 'hidden') void library.flush();
+    };
+    document.addEventListener('visibilitychange', flushWhenHidden);
+    return () => {
+      document.removeEventListener('visibilitychange', flushWhenHidden);
+      library.stop();
+    };
+  }, [library]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -124,6 +151,56 @@ export function App() {
     session.setPalette(customPalette(colors));
   };
 
+  const handleOpen = async (id: string) => {
+    setGalleryOpen(false);
+    if (id === shelf.currentId) return;
+    try {
+      await library.open(id);
+    } catch {
+      openToast('error', '絵を開けませんでした');
+    }
+  };
+
+  const handleNew = async () => {
+    setGalleryOpen(false);
+    await library.startNew();
+  };
+
+  const handleExport = async (id: string) => {
+    try {
+      const artwork = await library.read(id);
+      const blob = new Blob([JSON.stringify(encodeArtwork(artwork))], {
+        type: 'application/json',
+      });
+      downloadBlob(blob, `fluida-${timestamp()}.json`);
+    } catch {
+      openToast('error', 'ファイルに書き出せませんでした');
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    await library.remove(id);
+    openToast('info', '絵を消しました');
+  };
+
+  const handleImport = async (file: File) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(await file.text());
+    } catch {
+      openToast('error', '読めないファイルです');
+      return;
+    }
+    try {
+      const artwork = decodeArtwork(parsed);
+      setGalleryOpen(false);
+      await library.importArtwork(artwork);
+      openToast('success', 'ファイルの絵を開きました');
+    } catch {
+      openToast('error', 'このファイルの絵は読めません');
+    }
+  };
+
   const handleAuto = () => {
     const replaced = !snapshot.isEmpty;
     session.drawAuto(palette);
@@ -163,6 +240,15 @@ export function App() {
             <p className={styles.tagline}>ゆらして描く、えのぐあそび</p>
           </div>
           <div className={styles.actions}>
+            <IconButton
+              color="transparent"
+              label="これまでの絵"
+              onClick={() => {
+                setGalleryOpen(true);
+              }}
+            >
+              <Images aria-hidden size={20} />
+            </IconButton>
             <IconButton
               color="transparent"
               disabled={!snapshot.canUndo}
@@ -209,7 +295,11 @@ export function App() {
               paper={palette.paper}
               session={session}
               shape={snapshot.shape}
-              showWelcome={snapshot.isEmpty && !snapshot.canUndo}
+              showWelcome={
+                snapshot.isEmpty &&
+                !snapshot.canUndo &&
+                shelf.status !== 'loading'
+              }
               styleForStroke={styleForStroke}
               unsupported={snapshot.status === 'unsupported'}
             />
@@ -238,6 +328,18 @@ export function App() {
           </div>
         </main>
       </div>
+      <Gallery
+        isOpen={galleryOpen}
+        library={shelf}
+        onClose={() => {
+          setGalleryOpen(false);
+        }}
+        onDelete={handleDelete}
+        onExport={handleExport}
+        onImport={handleImport}
+        onNew={handleNew}
+        onOpen={handleOpen}
+      />
     </div>
   );
 }
