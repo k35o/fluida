@@ -4,6 +4,9 @@ import { fileURLToPath } from 'node:url';
 
 import type { Plugin } from 'vite-plus';
 
+/** SNS が読む画像は、アプリを使うのに要らないので端末に置かない */
+const NOT_PRECACHED = new Set(['og.jpg']);
+
 /**
  * ビルドした成果物と public のファイルを手元に置く Service Worker（/sw.js）を出力する。
  * 成果物が変わると版が変わり、古いキャッシュは次の起動で捨てられる。
@@ -30,7 +33,9 @@ export function serviceWorker(): Plugin {
           fileName !== 'sw.js' &&
           !fileName.endsWith('.map'),
       );
-      const publicFiles = publicDir ? await readdir(publicDir) : [];
+      const publicFiles = (publicDir ? await readdir(publicDir) : []).filter(
+        (fileName) => !NOT_PRECACHED.has(fileName),
+      );
       const precache = [
         '/',
         ...[...built, ...publicFiles].map((fileName) => `/${fileName}`),
