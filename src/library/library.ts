@@ -99,10 +99,22 @@ export class Library {
     }
     this.store = store;
 
-    const summaries = await store.list();
-    const latest = summaries[0];
-    const artwork = latest ? await store.get(latest.id) : null;
+    let summaries: ArtworkSummary[];
+    let artwork: Artwork | null;
+    try {
+      summaries = await store.list();
+      const first = summaries[0];
+      artwork = first ? await store.get(first.id) : null;
+    } catch {
+      if (!isStale()) {
+        store.close();
+        this.store = null;
+        this.update({ status: 'unavailable' });
+      }
+      return;
+    }
     if (isStale()) return;
+    const latest = summaries[0];
 
     let currentId: string | null = null;
     // 読み込むあいだに描き始めていたら、その絵を消さない

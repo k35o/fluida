@@ -189,6 +189,24 @@ describe('Library', () => {
     expect(await library.read('artwork-1')).toStrictEqual(imported);
   });
 
+  it('置き場の絵が読めなくても、保存しないまま描ける', async () => {
+    const canvas = new FakeCanvas();
+    const database = `test-${String(++databaseCount)}`;
+    const library = new Library(
+      async () =>
+        Object.assign(await ArtworkStore.open(database), {
+          list: () => Promise.reject(new Error('読めない')),
+        }),
+      canvas,
+    );
+    libraries.push(library);
+    await library.start();
+    canvas.draw(1);
+    await library.flush();
+
+    expect(library.getSnapshot().status).toBe('unavailable');
+  });
+
   it('絵を置く場所が開けなくても、保存しないまま描ける', async () => {
     const canvas = new FakeCanvas();
     const library = new Library(
