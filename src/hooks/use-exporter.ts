@@ -58,9 +58,14 @@ export function useExporter(session: PaintSession) {
         kind === 'image'
           ? await session.exportLargePng()
           : await session.exportVideo((progress) => {
-              setState({ status: 'rendering', kind, progress });
+              if (!controller.signal.aborted) {
+                setState({ status: 'rendering', kind, progress });
+              }
             }, controller.signal);
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) {
+        setState({ status: 'idle' });
+        return;
+      }
       // 共有シートは操作の直後にしか開けないので、書き出しのあとにもう一度押してもらう
       if (prefersShareSheet()) {
         setState({ status: 'ready', kind, blob });
@@ -70,8 +75,8 @@ export function useExporter(session: PaintSession) {
       downloadBlob(blob, filename(kind));
       openToast('success', DONE_MESSAGE[kind]);
     } catch {
-      if (controller.signal.aborted) return;
       setState({ status: 'idle' });
+      if (controller.signal.aborted) return;
       openToast('error', 'のこせませんでした。もう一度ためしてください');
     }
   };
@@ -86,9 +91,13 @@ export function useExporter(session: PaintSession) {
     }
   };
 
+  // 書き出しているあいだは、止まるまでダイアログを閉じない。
+  // 閉じても描き直しが終わるまでは絵を描き変えられないため
   const cancel = () => {
-    controllerRef.current?.abort();
-    controllerRef.current = null;
+    if (state.status === 'rendering') {
+      controllerRef.current?.abort();
+      return;
+    }
     setState({ status: 'idle' });
   };
 
