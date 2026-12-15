@@ -11,7 +11,7 @@
     "preview": "vp preview",
     "test": "vp test run",
     "test:watch": "vp test",
-    "typecheck": "better-css-modules generate && tsc --noEmit",
+    "typecheck": "better-css-modules generate && tsc --noEmit && tsc --noEmit -p service-worker",
     "check": "better-css-modules generate && vp check && better-css-modules check",
     "check:write": "better-css-modules generate && vp check --fix"
   },

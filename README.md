@@ -30,6 +30,8 @@
 「これまでの絵」から、残した絵を開く・消す・あたらしい絵を始めることができる。
 絵はひと筆ずつの記録として JSON ファイルに書き出せて、読み込めば続きから描ける。
 
+ホーム画面に追加すると、アプリとして開ける。一度開いたあとは、つながっていなくても描ける。
+
 ## 開発
 
 ```sh
@@ -44,3 +46,4 @@ pnpm build      # プロダクションビルド
 ツールチェーンは [vite-plus](https://voidzero.dev) (`vp`) + pnpm。
 UI は [@k8ordo/ui](https://ordo.k8o.me) を使い、スタイルは CSS Modules で @k8ordo/ui のトークンを読む。
 WebGPU が必要（iOS 26 以降の Safari、Chrome など）。
+Service Worker（`service-worker/sw.ts`）はビルドのときだけ出力し、開発サーバーでは登録しない。

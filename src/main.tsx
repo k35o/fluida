@@ -15,6 +15,10 @@ if (!rootElement) {
   throw new Error('Root element not found');
 }
 
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.register('/sw.js', { type: 'module' });
+}
+
 createRoot(rootElement).render(
   <StrictMode>
     <UIProvider>
