@@ -41,7 +41,10 @@ const SEGMENT_BUFFERS: GPUVertexBufferLayout[] = [
 ];
 
 type Surface = {
+  shape: Shape;
   extent: Extent;
+  /** 長い辺のピクセル数 */
+  scale: number;
   width: number;
   height: number;
   paint: GPUTexture;
@@ -226,23 +229,38 @@ export class Painter {
       bindGroupLayouts: [this.displayGroupLayout],
     });
 
-    this.surface = this.createSurface(shape);
+    this.surface = this.createSurface(shape, LONG_EDGE_PIXELS);
     this.clear();
   }
 
   /** 絵の形を変える。いまの絵は消える */
   setShape(shape: Shape): void {
     const previous = this.surface;
-    this.surface = this.createSurface(shape);
-    for (const texture of [
-      previous.paint,
-      previous.snap,
-      previous.mask,
-      previous.depth,
-    ]) {
-      texture.destroy();
-    }
+    this.surface = this.createSurface(shape, LONG_EDGE_PIXELS);
+    destroySurface(previous);
     this.clear();
+  }
+
+  /**
+   * 長い辺が scale ピクセルの、まっさらな面に描き替えて work を走らせる。
+   * 終わるといまの面に戻り、いまの絵はそのまま残る。
+   */
+  async withSurface<T>(scale: number, work: () => Promise<T>): Promise<T> {
+    const main = this.surface;
+    this.device.pushErrorScope('out-of-memory');
+    const surface = this.createSurface(main.shape, scale);
+    if (await this.device.popErrorScope()) {
+      destroySurface(surface);
+      throw new Error('書き出し用の面を作るメモリが足りない');
+    }
+    this.surface = surface;
+    try {
+      this.clear();
+      return await work();
+    } finally {
+      destroySurface(surface);
+      this.surface = main;
+    }
   }
 
   setPaper(paper: RGB): void {
@@ -277,7 +295,7 @@ export class Painter {
       [params.origin.x, params.origin.y, params.perp.x, params.perp.y],
       12,
     );
-    floats.set([params.radius, params.reach, 1 / LONG_EDGE_PIXELS], 16);
+    floats.set([params.radius, params.reach, 1 / surface.scale], 16);
     new Uint32Array(data, 76, 1)[0] = params.seed;
     floats.set([surface.extent.width, surface.extent.height], 20);
     this.device.queue.writeBuffer(this.strokeUniforms, 0, data);
@@ -363,7 +381,7 @@ export class Painter {
       const scissor = scissorFor(
         segments,
         count,
-        stroke.radius * 1.3 + 4 / LONG_EDGE_PIXELS,
+        stroke.radius * 1.3 + 4 / surface.scale,
         surface,
       );
       if (scissor) {
@@ -405,8 +423,16 @@ export class Painter {
   /** 長い辺を longEdge ピクセルにした PNG */
   async exportPng(longEdge: number): Promise<Blob> {
     const { extent } = this.surface;
-    const width = Math.round(longEdge * extent.width);
-    const height = Math.round(longEdge * extent.height);
+    return encodePng(
+      await this.capture(
+        Math.round(longEdge * extent.width),
+        Math.round(longEdge * extent.height),
+      ),
+    );
+  }
+
+  /** いまの絵を width × height ピクセルで読み出す */
+  async capture(width: number, height: number): Promise<ImageData> {
     const target = this.device.createTexture({
       size: [width, height],
       format: EXPORT_FORMAT,
@@ -438,18 +464,18 @@ export class Painter {
     buffer.unmap();
     buffer.destroy();
     target.destroy();
-    return encodePng(new ImageData(pixels, width, height));
+    return new ImageData(pixels, width, height);
   }
 
   destroy(): void {
     this.device.destroy();
   }
 
-  private createSurface(shape: Shape): Surface {
+  private createSurface(shape: Shape, scale: number): Surface {
     const { device } = this;
     const extent = shapeExtent(shape);
-    const width = Math.round(extent.width * LONG_EDGE_PIXELS);
-    const height = Math.round(extent.height * LONG_EDGE_PIXELS);
+    const width = Math.round(extent.width * scale);
+    const height = Math.round(extent.height * scale);
     const size = [width, height];
     const paint = device.createTexture({
       size,
@@ -476,7 +502,9 @@ export class Painter {
       usage: GPUTextureUsage.RENDER_ATTACHMENT,
     });
     return {
+      shape,
       extent,
+      scale,
       width,
       height,
       paint,
@@ -574,7 +602,7 @@ function scissorFor(
   segments: Float32Array,
   count: number,
   margin: number,
-  bounds: { width: number; height: number },
+  bounds: { width: number; height: number; scale: number },
 ): { x: number; y: number; width: number; height: number } | null {
   let minX = Infinity;
   let minY = Infinity;
@@ -592,13 +620,24 @@ function scissorFor(
     }
   }
   const toPixel = (value: number, limit: number) =>
-    Math.min(limit, Math.max(0, value * LONG_EDGE_PIXELS));
+    Math.min(limit, Math.max(0, value * bounds.scale));
   const x = Math.floor(toPixel(minX - margin, bounds.width));
   const y = Math.floor(toPixel(minY - margin, bounds.height));
   const width = Math.ceil(toPixel(maxX + margin, bounds.width)) - x;
   const height = Math.ceil(toPixel(maxY + margin, bounds.height)) - y;
   if (width <= 0 || height <= 0) return null;
   return { x, y, width, height };
+}
+
+function destroySurface(surface: Surface): void {
+  for (const texture of [
+    surface.paint,
+    surface.snap,
+    surface.mask,
+    surface.depth,
+  ]) {
+    texture.destroy();
+  }
 }
 
 function encodePng(image: ImageData): Promise<Blob> {

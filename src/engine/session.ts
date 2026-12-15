@@ -1,9 +1,7 @@
 import type { Artwork } from './artwork';
 import { generateAuto } from './auto';
 import { hexToRgb } from './color';
-import type { RGB } from './color';
 import { Painter } from './gpu/painter';
-import type { StrokeParams } from './gpu/painter';
 import {
   commit,
   EMPTY_HISTORY,
@@ -14,14 +12,18 @@ import {
 } from './history';
 import type { History, Operation } from './history';
 import type { Palette } from './palettes';
-import { LONG_EDGE_PIXELS, shapeExtent } from './shape';
+import { Replay } from './replay';
+import { shapeExtent } from './shape';
 import type { Shape } from './shape';
-import { KNIFE_REACH, STROKE_RADIUS } from './stroke';
 import type { Point, Stroke, StrokeStyle } from './stroke';
-import { StrokeTrace } from './stroke-trace';
-import type { Anchor } from './stroke-trace';
+import { drawBatch, traceFor } from './stroke-draw';
+import type { StrokeTrace } from './stroke-trace';
+import { pointsAt, videoSize } from './video';
 
-export type SessionStatus = 'loading' | 'ready' | 'unsupported';
+const LARGE_LONG_EDGE = 4096;
+
+/** exporting: 書き出しのために描き直しているあいだ。絵は描き変えられない */
+export type SessionStatus = 'loading' | 'ready' | 'exporting' | 'unsupported';
 
 export type SessionSnapshot = {
   status: SessionStatus;
@@ -35,8 +37,6 @@ export type SessionSnapshot = {
 };
 
 type ActiveStroke = { stroke: Stroke; trace: StrokeTrace };
-
-const NO_COLOR: RGB = { r: 0, g: 0, b: 0 };
 
 /**
  * 1枚の絵のセッション。ひと筆ごとの記録を正本に持ち、WebGPU で描く。
@@ -52,6 +52,7 @@ export class PaintSession {
   private status: SessionStatus = 'loading';
   private active: ActiveStroke | null = null;
   private frameId = 0;
+  private offscreen: Promise<void> = Promise.resolve();
 
   private readonly listeners = new Set<() => void>();
   private snapshot: SessionSnapshot;
@@ -116,7 +117,7 @@ export class PaintSession {
   }
 
   setPalette(palette: Palette): void {
-    if (palette === this.palette) return;
+    if (palette === this.palette || this.exporting) return;
     this.palette = palette;
     this.painter?.setPaper(hexToRgb(palette.paper));
     // へらの溝とひっかきの色選びは紙の色を絵の具の層に焼き込むので、記録から描き直して揃える
@@ -126,6 +127,7 @@ export class PaintSession {
 
   /** 別の絵を開く。描きかけのひと筆と、もどす・やりなおすの履歴は捨てる */
   open(artwork: Artwork): void {
+    if (this.exporting) return;
     this.active = null;
     this.history = openHistory(artwork.strokes);
     this.palette = artwork.palette;
@@ -153,6 +155,7 @@ export class PaintSession {
     if (
       shape === this.shape ||
       this.active ||
+      this.exporting ||
       visibleStrokes(this.history).length > 0
     ) {
       return;
@@ -174,7 +177,7 @@ export class PaintSession {
   getSnapshot = (): SessionSnapshot => this.snapshot;
 
   beginStroke(style: StrokeStyle, point: Point): void {
-    if (this.active || !this.painter) return;
+    if (this.active || !this.painter || this.exporting) return;
     const stroke: Stroke = { ...style, seed: randomSeed(), points: [point] };
     this.active = { stroke, trace: traceFor(stroke) };
     this.advance();
@@ -206,7 +209,7 @@ export class PaintSession {
   }
 
   undo(): void {
-    if (this.active) return;
+    if (this.active || this.exporting) return;
     const next = undo(this.history);
     if (next === this.history) return;
     this.history = next;
@@ -215,7 +218,7 @@ export class PaintSession {
   }
 
   redo(): void {
-    if (this.active) return;
+    if (this.active || this.exporting) return;
     const next = redo(this.history);
     const operation = next.done.at(-1);
     if (next === this.history || operation === undefined) return;
@@ -234,16 +237,87 @@ export class PaintSession {
     this.replace(generateAuto(palette, shapeExtent(this.shape), randomSeed()));
   }
 
-  /** 長い辺を longEdge ピクセルにした PNG */
-  exportPng(longEdge = LONG_EDGE_PIXELS): Promise<Blob> {
-    if (!this.painter) {
-      return Promise.reject(new Error('WebGPU が使えません'));
-    }
+  /** いまの絵の解像度のまま、長い辺を longEdge ピクセルにした PNG */
+  async exportPng(longEdge: number): Promise<Blob> {
+    // 書き出し中は描きかけの面に替わっているので、もとの面に戻るのを待つ
+    await this.offscreen;
+    if (!this.painter) throw new Error('WebGPU が使えません');
     return this.painter.exportPng(longEdge);
   }
 
+  /** 記録から長い辺 4096 ピクセルで描き直した PNG */
+  exportLargePng(): Promise<Blob> {
+    return this.renderOffscreen(LARGE_LONG_EDGE, (painter, strokes) => {
+      for (const stroke of strokes)
+        drawBatch(painter, stroke, traceFor(stroke));
+      return painter.exportPng(LARGE_LONG_EDGE);
+    });
+  }
+
+  /** 描いた順に絵ができていく、約 15 秒の MP4 */
+  exportVideo(
+    onProgress: (ratio: number) => void,
+    signal: AbortSignal,
+  ): Promise<Blob> {
+    const { width, height } = videoSize(shapeExtent(this.shape));
+    return this.renderOffscreen(
+      Math.max(width, height),
+      async (painter, strokes) => {
+        // 動画を作るときにだけ要るので、最初の読み込みには含めない
+        const { encodeMp4 } = await import('./mp4');
+        const replay = new Replay(painter, strokes);
+        return encodeMp4({
+          width,
+          height,
+          renderFrame: (frame) => {
+            replay.advance(
+              pointsAt(frame, replay.totalPoints) -
+                pointsAt(frame - 1, replay.totalPoints),
+            );
+            return painter.capture(width, height);
+          },
+          onProgress,
+          signal,
+        });
+      },
+    );
+  }
+
+  /**
+   * 長い辺が scale ピクセルの面で work を走らせる。
+   * そのあいだは絵を描き変えられず、画面にはもとの絵を出したままにする。
+   */
+  private async renderOffscreen<T>(
+    scale: number,
+    work: (painter: Painter, strokes: readonly Stroke[]) => Promise<T>,
+  ): Promise<T> {
+    const { painter } = this;
+    if (!painter) throw new Error('WebGPU が使えません');
+    if (this.active || this.exporting) throw new Error('いまは書き出せません');
+    const strokes = visibleStrokes(this.history);
+    this.setStatus('exporting');
+    const job = painter.withSurface(scale, () => work(painter, strokes));
+    this.offscreen = job.then(
+      () => undefined,
+      () => undefined,
+    );
+    try {
+      return await job;
+    } finally {
+      // 書き出すあいだにキャンバスから外れていたら、後片付けが状態を戻している
+      if (this.painter === painter) {
+        this.setStatus('ready');
+        this.requestPresent();
+      }
+    }
+  }
+
+  private get exporting(): boolean {
+    return this.status === 'exporting';
+  }
+
   private replace(strokes: readonly Stroke[]): void {
-    if (this.active) return;
+    if (this.active || this.exporting) return;
     const operation: Operation = { kind: 'replace', strokes };
     this.history = commit(this.history, operation);
     this.apply(operation);
@@ -317,7 +391,10 @@ export class PaintSession {
     this.frameId = requestAnimationFrame(() => {
       this.frameId = 0;
       const { painter, canvas } = this;
-      if (painter && canvas) painter.present(canvas.width, canvas.height);
+      // 書き出し中の面は描きかけなので、終わってから出し直す
+      if (painter && canvas && !this.exporting) {
+        painter.present(canvas.width, canvas.height);
+      }
     });
   }
 
@@ -358,52 +435,6 @@ export class PaintSession {
     this.snapshot = next;
     for (const listener of this.listeners) {
       listener();
-    }
-  }
-}
-
-function traceFor(stroke: Stroke): StrokeTrace {
-  return new StrokeTrace(
-    stroke.tool,
-    STROKE_RADIUS[stroke.tool][stroke.size],
-    stroke.points,
-  );
-}
-
-function drawBatch(painter: Painter, stroke: Stroke, trace: StrokeTrace): void {
-  const batch = trace.take();
-  if (!batch) return;
-  if (batch.first) painter.beginStroke(strokeParams(stroke, trace.anchor));
-  painter.drawSegments(batch.segments, batch.count);
-}
-
-function strokeParams(stroke: Stroke, anchor: Anchor | null): StrokeParams {
-  const radius = STROKE_RADIUS[stroke.tool][stroke.size];
-  const shared = {
-    tool: stroke.tool,
-    radius,
-    seed: stroke.seed,
-    reach: radius * KNIFE_REACH,
-    origin: anchor?.origin ?? stroke.points[0],
-    perp: anchor?.perp ?? { x: 0, y: 1 },
-  };
-  switch (stroke.tool) {
-    case 'place': {
-      return { ...shared, color: hexToRgb(stroke.color), light: NO_COLOR };
-    }
-    case 'knife': {
-      return { ...shared, color: NO_COLOR, light: NO_COLOR };
-    }
-    case 'scratch': {
-      return {
-        ...shared,
-        color: hexToRgb(stroke.dark),
-        light: hexToRgb(stroke.light),
-      };
-    }
-    default: {
-      const unexpected: never = stroke;
-      throw new Error(`未対応の道具: ${JSON.stringify(unexpected)}`);
     }
   }
 }
