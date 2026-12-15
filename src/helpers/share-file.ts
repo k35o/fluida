@@ -50,7 +50,7 @@ export async function saveOrShare(
       // 有効化が切れないようにしている。
       await nav.share({
         files: [file],
-        title: 'fluida',
+        title: 'matière',
         text: 'えのぐあそびで描きました',
       });
       return 'shared';
