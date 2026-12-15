@@ -13,7 +13,7 @@ import {
 import type { History, Operation } from './history';
 import type { Palette } from './palettes';
 import { Replay } from './replay';
-import { LONG_EDGE_PIXELS, shapeExtent } from './shape';
+import { shapeExtent } from './shape';
 import type { Shape } from './shape';
 import type { Point, Stroke, StrokeStyle } from './stroke';
 import { drawBatch, traceFor } from './stroke-draw';
@@ -238,7 +238,7 @@ export class PaintSession {
   }
 
   /** いまの絵の解像度のまま、長い辺を longEdge ピクセルにした PNG */
-  async exportPng(longEdge = LONG_EDGE_PIXELS): Promise<Blob> {
+  async exportPng(longEdge: number): Promise<Blob> {
     // 書き出し中は描きかけの面に替わっているので、もとの面に戻るのを待つ
     await this.offscreen;
     if (!this.painter) throw new Error('WebGPU が使えません');

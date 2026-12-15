@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { CanvasStage } from './components/canvas-stage';
 import { ControlPanel } from './components/control-panel';
+import { ExportDialog } from './components/export-dialog';
 import { Gallery } from './components/gallery';
 import { decodeArtwork, encodeArtwork } from './engine/artwork';
 import {
@@ -17,8 +18,10 @@ import {
 import type { InkChoice, PaletteColors } from './engine/palettes';
 import { PaintSession } from './engine/session';
 import type { Size, StrokeStyle, Tool } from './engine/stroke';
-import { downloadBlob, saveOrShareImage } from './helpers/share-image';
+import { downloadBlob } from './helpers/share-file';
+import { timestamp } from './helpers/timestamp';
 import { useCustomPalette } from './hooks/use-custom-palette';
+import { useExporter } from './hooks/use-exporter';
 import { ArtworkStore } from './library/artwork-store';
 import { Library } from './library/library';
 
@@ -29,21 +32,6 @@ const HINTS = {
   knife: 'えのぐの上からなぞると、へらで運んでのばせる',
   scratch: 'なぞると、細い線をひっかける',
 } satisfies Record<Tool, string>;
-
-const pad = (value: number) => String(value).padStart(2, '0');
-
-function timestamp(): string {
-  const now = new Date();
-  return [
-    now.getFullYear(),
-    pad(now.getMonth() + 1),
-    pad(now.getDate()),
-    '-',
-    pad(now.getHours()),
-    pad(now.getMinutes()),
-    pad(now.getSeconds()),
-  ].join('');
-}
 
 export function App() {
   const { open: openToast } = useToast();
@@ -75,6 +63,7 @@ export function App() {
   const inkCursor = useRef(0);
 
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
+  const exporter = useExporter(session);
   const shelf = useSyncExternalStore(library.subscribe, library.getSnapshot);
   const [storedCustom, saveCustom] = useCustomPalette();
   const { palette } = snapshot;
@@ -209,21 +198,6 @@ export function App() {
     }
   };
 
-  const handleSave = async () => {
-    try {
-      const blob = await session.exportPng();
-      const result = await saveOrShareImage(blob, `fluida-${timestamp()}.png`);
-      if (result === 'shared') {
-        openToast('success', 'シェアしました');
-      } else if (result === 'downloaded') {
-        openToast('success', 'もようを画像にのこしました');
-      }
-      // canceled（共有シートを閉じた）ときは何も出さない
-    } catch {
-      openToast('error', 'のこせませんでした。もう一度ためしてください');
-    }
-  };
-
   // まっさらにする操作は「もどす」で完全に復元できるため、
   // 確認ダイアログで止めずに即実行し、トーストで戻し方を案内する
   const handleClear = () => {
@@ -280,12 +254,12 @@ export function App() {
             <div aria-hidden className={styles.divider} />
             <Button
               color="primary"
-              disabled={snapshot.isEmpty}
+              disabled={snapshot.isEmpty || snapshot.status !== 'ready'}
               size="md"
               startIcon={<Download aria-hidden size={16} />}
-              onAction={handleSave}
+              onClick={exporter.choose}
             >
-              画像でのこす
+              のこす
             </Button>
           </div>
         </header>
@@ -328,6 +302,16 @@ export function App() {
           </div>
         </main>
       </div>
+      <ExportDialog
+        state={exporter.state}
+        onCancel={exporter.cancel}
+        onChoose={(kind) => {
+          void exporter.start(kind);
+        }}
+        onShare={() => {
+          void exporter.share();
+        }}
+      />
       <Gallery
         isOpen={galleryOpen}
         library={shelf}

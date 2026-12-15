@@ -1,5 +1,5 @@
 /**
- * 作品の画像を共有または保存する。
+ * 作品のファイル（画像や動画）を共有または保存する。
  *
  * スマホ・タブレットのように指で操作する端末では共有シートを開き、
  * 「写真に保存」や SNS 送信ができるようにする。マウス主体のデスクトップ
@@ -20,20 +20,20 @@ type WebShareNavigator = {
  *
  * 主たるポインタが「粗い（指）」端末＝スマホ・タブレットでは、共有シート
  * から写真アプリや SNS に直接わたせて便利。マウスのデスクトップ（Mac/PC）は
- * 共有メニューよりも直接ダウンロードのほうが「画像でのこす」の語感に近い。
+ * 共有メニューよりも直接ダウンロードのほうが「のこす」の語感に近い。
  */
-function prefersShareSheet(): boolean {
+export function prefersShareSheet(): boolean {
   return (
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(pointer: coarse)').matches
   );
 }
 
-export async function saveOrShareImage(
+export async function saveOrShare(
   blob: Blob,
   filename: string,
 ): Promise<SaveResult> {
-  const file = new File([blob], filename, { type: 'image/png' });
+  const file = new File([blob], filename, { type: blob.type });
   // canShare / share は navigator に束縛が必要なメソッドのため、分割代入せず
   // navigator 越しに呼ぶ（外すと this を失い Illegal invocation で落ちる）。
   const nav: WebShareNavigator = navigator;
@@ -46,8 +46,8 @@ export async function saveOrShareImage(
   ) {
     try {
       // iOS では share() がユーザー操作の有効化（transient activation）を
-      // 要求する。呼び出し側は画像生成からこの share() までを最短の await で
-      // つなぎ、有効化が切れないようにしている。
+      // 要求する。呼び出し側は、書き出しを終えてからの操作でこの関数を呼び、
+      // 有効化が切れないようにしている。
       await nav.share({
         files: [file],
         title: 'fluida',
