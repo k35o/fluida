@@ -105,5 +105,5 @@ export function useExporter(session: PaintSession) {
 }
 
 function filename(kind: ExportKind): string {
-  return `fluida-${timestamp()}.${EXTENSION[kind]}`;
+  return `matiere-${timestamp()}.${EXTENSION[kind]}`;
 }

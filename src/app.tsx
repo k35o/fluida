@@ -161,7 +161,7 @@ export function App() {
       const blob = new Blob([JSON.stringify(encodeArtwork(artwork))], {
         type: 'application/json',
       });
-      downloadBlob(blob, `fluida-${timestamp()}.json`);
+      downloadBlob(blob, `matiere-${timestamp()}.json`);
     } catch {
       openToast('error', 'ファイルに書き出せませんでした');
     }
@@ -210,8 +210,8 @@ export function App() {
       <div className={styles.container}>
         <header className={styles.header}>
           <div className={styles.brand}>
-            <h1 className={styles.wordmark}>fluida</h1>
-            <p className={styles.tagline}>ゆらして描く、えのぐあそび</p>
+            <h1 className={styles.wordmark}>matière</h1>
+            <p className={styles.tagline}>へらで描く、えのぐあそび</p>
           </div>
           <div className={styles.actions}>
             <IconButton

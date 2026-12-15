@@ -30,6 +30,7 @@
   "include": [
     "src",
     "vite.config.ts",
+    "service-worker/plugin.ts",
     "better-css-modules.config.ts",
     "__generated__"
   ]

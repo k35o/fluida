@@ -3,8 +3,10 @@ import { fmt, react as reactLint, test, TEST_GLOBS } from '@k8o/oxc-config';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite-plus';
 
+import { serviceWorker } from './service-worker/plugin';
+
 export default defineConfig({
-  plugins: [react(), betterCssModules()],
+  plugins: [react(), betterCssModules(), serviceWorker()],
   // @k8ordo/ui の CSS はこのブラウザ向けに書かれている。Vite 既定の target だと
   // Lightning CSS が入れ子を平らにし、:dir() を dir に従わない :lang() に書き換える
   build: { cssTarget: ['chrome146', 'edge146', 'firefox151', 'safari26'] },
