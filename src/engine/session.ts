@@ -1,9 +1,13 @@
+import { generateAuto } from './auto';
 import { hexToRgb } from './color';
 import type { RGB } from './color';
-import { PAINT_RESOLUTION, Painter } from './gpu/painter';
+import { Painter } from './gpu/painter';
 import type { StrokeParams } from './gpu/painter';
 import { commit, EMPTY_HISTORY, redo, undo, visibleStrokes } from './history';
 import type { History, Operation } from './history';
+import type { Palette } from './palettes';
+import { LONG_EDGE_PIXELS, shapeExtent } from './shape';
+import type { Shape } from './shape';
 import { KNIFE_REACH, STROKE_RADIUS } from './stroke';
 import type { Point, Stroke, StrokeStyle } from './stroke';
 import { StrokeTrace } from './stroke-trace';
@@ -13,6 +17,7 @@ export type SessionStatus = 'loading' | 'ready' | 'unsupported';
 
 export type SessionSnapshot = {
   status: SessionStatus;
+  shape: Shape;
   canUndo: boolean;
   canRedo: boolean;
   isEmpty: boolean;
@@ -28,6 +33,7 @@ const NO_COLOR: RGB = { r: 0, g: 0, b: 0 };
  */
 export class PaintSession {
   private paper: RGB;
+  private shape: Shape;
   private history: History = EMPTY_HISTORY;
   private painter: Painter | null = null;
   private canvas: HTMLCanvasElement | null = null;
@@ -36,21 +42,24 @@ export class PaintSession {
   private frameId = 0;
 
   private readonly listeners = new Set<() => void>();
-  private snapshot: SessionSnapshot = {
-    status: 'loading',
-    canUndo: false,
-    canRedo: false,
-    isEmpty: true,
-  };
+  private snapshot: SessionSnapshot;
 
-  constructor(paper: string) {
+  constructor(paper: string, shape: Shape) {
     this.paper = hexToRgb(paper);
+    this.shape = shape;
+    this.snapshot = {
+      status: 'loading',
+      shape,
+      canUndo: false,
+      canRedo: false,
+      isEmpty: true,
+    };
   }
 
   attach(canvas: HTMLCanvasElement): () => void {
     let disposed = false;
     let observer: ResizeObserver | null = null;
-    void Painter.create(canvas).then(
+    void Painter.create(canvas, this.shape).then(
       (painter) => {
         if (disposed) {
           painter?.destroy();
@@ -95,6 +104,22 @@ export class PaintSession {
     this.redraw();
   }
 
+  /** 絵の形を変える。描きかけの絵があるときは変えない。描き直す前の履歴は消える */
+  setShape(shape: Shape): void {
+    if (
+      shape === this.shape ||
+      this.active ||
+      visibleStrokes(this.history).length > 0
+    ) {
+      return;
+    }
+    this.shape = shape;
+    this.history = EMPTY_HISTORY;
+    this.painter?.setShape(shape);
+    this.resize();
+    this.updateSnapshot();
+  }
+
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => {
@@ -127,7 +152,7 @@ export class PaintSession {
     this.active = null;
     if (active.trace.started) {
       this.history = commit(this.history, {
-        kind: 'stroke',
+        kind: 'draw',
         stroke: active.stroke,
       });
     }
@@ -154,30 +179,44 @@ export class PaintSession {
   }
 
   clear(): void {
-    if (this.active || visibleStrokes(this.history).length === 0) return;
-    const operation: Operation = { kind: 'clear' };
-    this.history = commit(this.history, operation);
-    this.apply(operation);
-    this.updateSnapshot();
+    if (visibleStrokes(this.history).length === 0) return;
+    this.replace([]);
   }
 
-  exportPng(size = PAINT_RESOLUTION): Promise<Blob> {
+  /** いまの絵を、おまかせの絵に置き換える */
+  drawAuto(palette: Palette): void {
+    this.replace(generateAuto(palette, shapeExtent(this.shape), randomSeed()));
+  }
+
+  /** 長い辺を longEdge ピクセルにした PNG */
+  exportPng(longEdge = LONG_EDGE_PIXELS): Promise<Blob> {
     if (!this.painter) {
       return Promise.reject(new Error('WebGPU が使えません'));
     }
-    return this.painter.exportPng(size);
+    return this.painter.exportPng(longEdge);
+  }
+
+  private replace(strokes: readonly Stroke[]): void {
+    if (this.active) return;
+    const operation: Operation = { kind: 'replace', strokes };
+    this.history = commit(this.history, operation);
+    this.apply(operation);
+    this.updateSnapshot();
   }
 
   private apply(operation: Operation): void {
     const { painter } = this;
     if (!painter) return;
     switch (operation.kind) {
-      case 'stroke': {
+      case 'draw': {
         drawBatch(painter, operation.stroke, traceFor(operation.stroke));
         break;
       }
-      case 'clear': {
+      case 'replace': {
         painter.clear();
+        for (const stroke of operation.strokes) {
+          drawBatch(painter, stroke, traceFor(stroke));
+        }
         break;
       }
       default: {
@@ -215,10 +254,14 @@ export class PaintSession {
     const { canvas } = this;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
-    const px = Math.max(1, Math.round(rect.width * window.devicePixelRatio));
-    if (canvas.width !== px || canvas.height !== px) {
-      canvas.width = px;
-      canvas.height = px;
+    const width = Math.max(1, Math.round(rect.width * window.devicePixelRatio));
+    const height = Math.max(
+      1,
+      Math.round(rect.height * window.devicePixelRatio),
+    );
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
     }
     this.requestPresent();
   }
@@ -240,6 +283,7 @@ export class PaintSession {
   private updateSnapshot(): void {
     const next: SessionSnapshot = {
       status: this.status,
+      shape: this.shape,
       canUndo: this.history.done.length > 0,
       canRedo: this.history.undone.length > 0,
       isEmpty:
@@ -249,6 +293,7 @@ export class PaintSession {
     const prev = this.snapshot;
     if (
       next.status === prev.status &&
+      next.shape === prev.shape &&
       next.canUndo === prev.canUndo &&
       next.canRedo === prev.canRedo &&
       next.isEmpty === prev.isEmpty

@@ -1,85 +1,99 @@
 import { hexToRgb } from './color';
 
+export type Paints = readonly [string, string, string, string];
+
 /**
- * 厳選パレット。どの色を選んでも調和するよう、アクリルポーリングの
- * 定番配色からキャンバスの色（paper）と絵の具5色（inks）の組を
- * キュレーションしている。
+ * えのぐばこ。紙の色と、面を塗るえのぐ4色と、少しだけ置くさし色の組。
+ * paints の並びは「じゅんばん」でめぐる順で、隣り合う色の明暗が離れるように並べる。
  */
 export type Palette = {
   id: string;
   name: string;
   description: string;
   paper: string;
-  inks: readonly string[];
+  paints: Paints;
+  accent: string;
 };
 
-/** 絵の具の選び方。'auto' は順繰り、'paper' はキャンバスの色 */
-export type InkChoice = 'auto' | 'paper' | number;
+/** えのぐばこのうち、じぶんいろで選べる色 */
+export type PaletteColors = Pick<Palette, 'paper' | 'paints' | 'accent'>;
 
-// inks の並びは「じゅんばん」の巡回順。隣り合う色が
-// 対照的になるよう、明暗・彩度を交互に並べている。
-const TSUKIYO: Palette = {
-  id: 'marble',
-  name: 'つきよ',
-  description: '黒と白に、金をひとすじ',
-  paper: '#f1efe9',
-  inks: ['#1f1f24', '#ffffff', '#d2a72e', '#7d7d86', '#3a3a44'],
-};
+/** 置く色の選び方。'auto' はえのぐ4色を順にめぐる。数はえのぐの番号 */
+export type InkChoice = 'auto' | 'accent' | 'paper' | PaintIndex;
+
+export const PAINT_INDICES = [0, 1, 2, 3] as const;
+export type PaintIndex = (typeof PAINT_INDICES)[number];
 
 const UMI: Palette = {
   id: 'ocean',
   name: 'うみ',
-  description: '深い海とあさぎ、波打つ金',
-  paper: '#eef3f4',
-  inks: ['#0f3a64', '#ffffff', '#13869d', '#d3a73c', '#5fc4c6'],
-};
-
-const YUYAKE: Palette = {
-  id: 'sunset',
-  name: 'ゆうやけ',
-  description: 'あかねとこはくの夕暮れ',
-  paper: '#f9f2e9',
-  inks: ['#d94f5c', '#f9e3c8', '#933b67', '#f4b942', '#ef7d3b'],
-};
-
-const SUMIRE: Palette = {
-  id: 'berry',
-  name: 'すみれ',
-  description: '熟した紫と、ほんのり桃',
-  paper: '#f5f1f5',
-  inks: ['#43285e', '#f0d3e6', '#d772ae', '#2b1a40', '#8e3d87'],
-};
-
-const TSUCHI: Palette = {
-  id: 'terracotta',
-  name: 'つち',
-  description: 'あたたかな土と、よもぎの緑',
-  paper: '#f7f2ea',
-  inks: ['#a8502f', '#e3c6a0', '#5d6b51', '#cf8347', '#714434'],
+  description: '深い海とあさぎに、金をひとさし',
+  paper: '#e9eef0',
+  paints: ['#0f3a64', '#5fc4c6', '#13869d', '#f4f1ea'],
+  accent: '#e0a526',
 };
 
 const MORI: Palette = {
   id: 'forest',
   name: 'もり',
-  description: '深い森のみどりと、金のさし色',
-  paper: '#eff3ee',
-  inks: ['#16453a', '#a5c9a1', '#cfa84e', '#0e2a24', '#3f8d66'],
+  description: '森のみどりに、さんごの赤',
+  paper: '#ecefe8',
+  paints: ['#16453a', '#a5c9a1', '#3f8d66', '#f2efe4'],
+  accent: '#e2674a',
 };
 
-const SAKURA: Palette = {
-  id: 'sakura',
-  name: 'さくら',
-  description: 'はるの桃いろと、わかばの緑',
-  paper: '#faf4f4',
-  inks: ['#b8476a', '#ffffff', '#5d3a47', '#f3a7b9', '#9ab886'],
+const TSUKIYO: Palette = {
+  id: 'marble',
+  name: 'つきよ',
+  description: '墨と白に、金をひとすじ',
+  paper: '#efede8',
+  paints: ['#1f1f24', '#b9b8bd', '#3a3a44', '#fbfaf7'],
+  accent: '#d2a72e',
+};
+
+const YUYAKE: Palette = {
+  id: 'sunset',
+  name: 'ゆうやけ',
+  description: 'あかねとこはくに、宵の藍',
+  paper: '#f6efe6',
+  paints: ['#933b67', '#f9e3c8', '#d94f5c', '#ef7d3b'],
+  accent: '#2f4a7a',
 };
 
 const SORA: Palette = {
   id: 'sky',
   name: 'そら',
-  description: 'はれた空と雲、おひさまの金',
-  paper: '#f3f7fa',
-  inks: ['#2f6bb0', '#ffffff', '#5e7fa6', '#f2c14e', '#8ec9e8'],
+  description: 'はれた空と雲に、朱をひとさし',
+  paper: '#f1f5f8',
+  paints: ['#2f6bb0', '#ffffff', '#5e7fa6', '#8ec9e8'],
+  accent: '#e85d4a',
+};
+
+const SAKURA: Palette = {
+  id: 'sakura',
+  name: 'さくら',
+  description: '桃いろと、わかばの緑',
+  paper: '#f8f1f1',
+  paints: ['#5d3a47', '#f3a7b9', '#b8476a', '#fff8f6'],
+  accent: '#7fa86a',
+};
+
+const SUMIRE: Palette = {
+  id: 'berry',
+  name: 'すみれ',
+  description: '熟した紫に、たまごの黄',
+  paper: '#f3eff4',
+  paints: ['#2b1a40', '#f0d3e6', '#8e3d87', '#43285e'],
+  accent: '#e9b949',
+};
+
+const TSUCHI: Palette = {
+  id: 'terracotta',
+  name: 'つち',
+  description: 'あたたかな土に、青磁のみどり',
+  paper: '#f5efe6',
+  paints: ['#714434', '#e3c6a0', '#a8502f', '#cf8347'],
+  accent: '#3e6b6e',
 };
 
 export const PALETTES: readonly Palette[] = [
@@ -99,12 +113,51 @@ export function findPalette(id: string): Palette {
   return PALETTES.find((palette) => palette.id === id) ?? DEFAULT_PALETTE;
 }
 
-/** ひっかきの線に使う、紙とインクのうちいちばん暗い色と明るい色 */
+/** index 番目のえのぐを color に差し替えた4色 */
+export function withPaint(
+  paints: Paints,
+  index: PaintIndex,
+  color: string,
+): Paints {
+  const [a, b, c, d] = paints;
+  return [
+    index === 0 ? color : a,
+    index === 1 ? color : b,
+    index === 2 ? color : c,
+    index === 3 ? color : d,
+  ];
+}
+
+/** 選び方に当たる色。'auto' は cursor 番目のえのぐ（4色をめぐる） */
+export function inkColor(
+  palette: Palette,
+  ink: InkChoice,
+  cursor: number,
+): string {
+  if (typeof ink === 'number') return palette.paints[ink];
+  switch (ink) {
+    case 'auto': {
+      return palette.paints[cursor % palette.paints.length] ?? palette.paper;
+    }
+    case 'accent': {
+      return palette.accent;
+    }
+    case 'paper': {
+      return palette.paper;
+    }
+    default: {
+      const unexpected: never = ink;
+      throw new Error(`未対応の色の選び方: ${String(unexpected)}`);
+    }
+  }
+}
+
+/** ひっかきの線に使う、紙とえのぐとさし色のうちいちばん暗い色と明るい色 */
 export function contrastPair(palette: Palette): {
   dark: string;
   light: string;
 } {
-  const colors = [palette.paper, ...palette.inks];
+  const colors = [palette.paper, ...palette.paints, palette.accent];
   const byLuminance = colors.toSorted((a, b) => luminance(a) - luminance(b));
   return {
     dark: byLuminance[0] ?? palette.paper,

@@ -79,16 +79,6 @@
   gap: calc(var(--spacing) * 4);
 }
 
-.canvasFrame {
-  margin-inline: auto;
-  width: 100%;
-
-  @media (width >= 64rem) {
-    /* デスクトップでは作品全体が一望できる高さに収める */
-    max-width: calc(100dvh - 15rem);
-  }
-}
-
 .hint {
   color: var(--color-fg-mute);
   font-size: var(--font-size-sm);

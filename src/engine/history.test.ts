@@ -22,18 +22,15 @@ const strokeB: Stroke = {
 
 describe('history', () => {
   it('描いたひと筆が絵に残る', () => {
-    const history = commit(EMPTY_HISTORY, { kind: 'stroke', stroke: strokeA });
+    const history = commit(EMPTY_HISTORY, { kind: 'draw', stroke: strokeA });
 
     expect(visibleStrokes(history)).toStrictEqual([strokeA]);
   });
 
   it('もどすと最後のひと筆が消え、やりなおすと戻る', () => {
     const drawn = commit(
-      commit(EMPTY_HISTORY, { kind: 'stroke', stroke: strokeA }),
-      {
-        kind: 'stroke',
-        stroke: strokeB,
-      },
+      commit(EMPTY_HISTORY, { kind: 'draw', stroke: strokeA }),
+      { kind: 'draw', stroke: strokeB },
     );
 
     const undone = undo(drawn);
@@ -43,10 +40,11 @@ describe('history', () => {
 
   it('まっさらにした後は、それより前のひと筆が見えない', () => {
     const history = commit(
-      commit(commit(EMPTY_HISTORY, { kind: 'stroke', stroke: strokeA }), {
-        kind: 'clear',
+      commit(commit(EMPTY_HISTORY, { kind: 'draw', stroke: strokeA }), {
+        kind: 'replace',
+        strokes: [],
       }),
-      { kind: 'stroke', stroke: strokeB },
+      { kind: 'draw', stroke: strokeB },
     );
 
     expect(visibleStrokes(history)).toStrictEqual([strokeB]);
@@ -54,21 +52,31 @@ describe('history', () => {
 
   it('まっさらにしたこともどせる', () => {
     const cleared = commit(
-      commit(EMPTY_HISTORY, { kind: 'stroke', stroke: strokeA }),
-      {
-        kind: 'clear',
-      },
+      commit(EMPTY_HISTORY, { kind: 'draw', stroke: strokeA }),
+      { kind: 'replace', strokes: [] },
     );
 
     expect(visibleStrokes(undo(cleared))).toStrictEqual([strokeA]);
   });
 
-  it('新しく描くと、やりなおせる操作はなくなる', () => {
-    const undone = undo(
-      commit(EMPTY_HISTORY, { kind: 'stroke', stroke: strokeA }),
+  it('置き換えた後は、置き換えた絵の上に描き足せる', () => {
+    const history = commit(
+      commit(commit(EMPTY_HISTORY, { kind: 'draw', stroke: strokeA }), {
+        kind: 'replace',
+        strokes: [strokeB],
+      }),
+      { kind: 'draw', stroke: strokeA },
     );
 
-    const history = commit(undone, { kind: 'stroke', stroke: strokeB });
+    expect(visibleStrokes(history)).toStrictEqual([strokeB, strokeA]);
+  });
+
+  it('新しく描くと、やりなおせる操作はなくなる', () => {
+    const undone = undo(
+      commit(EMPTY_HISTORY, { kind: 'draw', stroke: strokeA }),
+    );
+
+    const history = commit(undone, { kind: 'draw', stroke: strokeB });
 
     expect(history.undone).toStrictEqual([]);
   });

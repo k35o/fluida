@@ -1,6 +1,5 @@
-import { PALETTES } from '../engine/palettes';
+import { PAINT_INDICES, PALETTES } from '../engine/palettes';
 import type { Palette } from '../engine/palettes';
-import { INK_SLOTS } from './ink-slots';
 
 import styles from './palette-picker.module.css';
 import picker from './picker.module.css';
@@ -44,13 +43,17 @@ export function PalettePicker({
               className={styles.strip}
               style={{ backgroundColor: palette.paper }}
             >
-              {palette.inks.map((ink, index) => (
+              {PAINT_INDICES.map((index) => (
                 <span
-                  key={INK_SLOTS[index] ?? ink}
+                  key={index}
                   className={styles.dot}
-                  style={{ backgroundColor: ink }}
+                  style={{ backgroundColor: palette.paints[index] }}
                 />
               ))}
+              <span
+                className={`${styles.dot} ${styles.accent}`}
+                style={{ backgroundColor: palette.accent }}
+              />
             </span>
           </label>
         ))}

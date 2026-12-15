@@ -36,6 +36,17 @@
     box-shadow: var(--shadow-ring-info);
   }
 
+  &:has(:disabled) {
+    color: var(--color-fg-subtle);
+    cursor: not-allowed;
+  }
+
+  @media (hover: hover) {
+    &:has(:disabled):not(:has(:checked)):hover {
+      background-color: transparent;
+    }
+  }
+
   @media (forced-colors: active) {
     &:has(:checked) {
       border-color: var(--color-system-highlight);

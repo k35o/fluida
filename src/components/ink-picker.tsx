@@ -1,5 +1,5 @@
+import { PAINT_INDICES } from '../engine/palettes';
 import type { InkChoice, Palette } from '../engine/palettes';
-import { INK_SLOTS } from './ink-slots';
 
 import styles from './ink-picker.module.css';
 import picker from './picker.module.css';
@@ -11,13 +11,27 @@ type InkPickerProps = {
 };
 
 export function InkPicker({ palette, ink, onInkChange }: InkPickerProps) {
+  const swatches = [
+    ...PAINT_INDICES.map((index) => ({
+      choice: index,
+      color: palette.paints[index],
+      label: `えのぐ ${index + 1}`,
+    })),
+    { choice: 'accent', color: palette.accent, label: 'さし色' },
+    { choice: 'paper', color: palette.paper, label: 'キャンバスの色' },
+  ] as const satisfies ReadonlyArray<{
+    choice: InkChoice;
+    color: string;
+    label: string;
+  }>;
+
   return (
     <fieldset>
       <legend className={picker.legend}>いろ</legend>
-      <div className={styles.row}>
+      <div className={styles.choices}>
         <label className={`${picker.option} ${styles.cycle}`}>
           <input
-            aria-label="じゅんばん（塗るたびに色がめぐる）"
+            aria-label="じゅんばん（塗るたびにえのぐ4色がめぐる）"
             checked={ink === 'auto'}
             className={picker.srOnly}
             name="ink"
@@ -29,46 +43,31 @@ export function InkPicker({ palette, ink, onInkChange }: InkPickerProps) {
           />
           じゅんばん
         </label>
-        {palette.inks.map((color, index) => (
-          <label
-            key={INK_SLOTS[index] ?? index}
-            className={picker.swatch}
-            style={{ backgroundColor: color }}
-          >
-            <input
-              aria-label={`いろ ${index + 1}`}
-              checked={ink === index}
-              className={picker.srOnly}
-              name="ink"
-              type="radio"
-              value={index}
-              onChange={() => {
-                onInkChange(index);
-              }}
-            />
-            <span className={picker.srOnly}>いろ {index + 1}</span>
-          </label>
-        ))}
-        <label
-          className={picker.swatch}
-          style={{ backgroundColor: palette.paper }}
-        >
-          <input
-            aria-label="キャンバスの色でいれる"
-            checked={ink === 'paper'}
-            className={picker.srOnly}
-            name="ink"
-            type="radio"
-            value="paper"
-            onChange={() => {
-              onInkChange('paper');
-            }}
-          />
-          <span className={picker.srOnly}>キャンバスの色でいれる</span>
-        </label>
+        <div className={styles.swatches}>
+          {swatches.map(({ choice, color, label }) => (
+            <label
+              key={choice}
+              className={`${picker.swatch} ${choice === 'accent' ? styles.accent : ''}`}
+              style={{ backgroundColor: color }}
+            >
+              <input
+                aria-label={label}
+                checked={ink === choice}
+                className={picker.srOnly}
+                name="ink"
+                type="radio"
+                value={choice}
+                onChange={() => {
+                  onInkChange(choice);
+                }}
+              />
+              <span className={picker.srOnly}>{label}</span>
+            </label>
+          ))}
+        </div>
       </div>
       <p className={styles.note}>
-        塗るたびに色がめぐる「じゅんばん」がおすすめ。右端はキャンバスの色
+        じゅんばんは、塗るたびにえのぐ4色がめぐる。右のふたつは、さし色とキャンバスの色
       </p>
     </fieldset>
   );

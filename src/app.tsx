@@ -4,8 +4,13 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { CanvasStage } from './components/canvas-stage';
 import { ControlPanel } from './components/control-panel';
-import { contrastPair, DEFAULT_PALETTE, findPalette } from './engine/palettes';
-import type { InkChoice } from './engine/palettes';
+import {
+  contrastPair,
+  DEFAULT_PALETTE,
+  findPalette,
+  inkColor,
+} from './engine/palettes';
+import type { InkChoice, PaletteColors } from './engine/palettes';
 import { PaintSession } from './engine/session';
 import type { Size, StrokeStyle, Tool } from './engine/stroke';
 import { saveOrShareImage } from './helpers/share-image';
@@ -41,7 +46,9 @@ export function App() {
   // 一度だけ作って差し替えないので setter を持たない。render 中に ref を読む遅延初期化は
   // React Compiler の規則に触れる
   // oxlint-disable-next-line react/hook-use-state
-  const [session] = useState(() => new PaintSession(DEFAULT_PALETTE.paper));
+  const [session] = useState(
+    () => new PaintSession(DEFAULT_PALETTE.paper, 'square'),
+  );
 
   const [tool, setTool] = useState<Tool>('place');
   const [size, setSize] = useState<Size>('medium');
@@ -73,13 +80,8 @@ export function App() {
   }, [session]);
 
   const nextColor = (): string => {
-    if (ink === 'paper') return palette.paper;
-    if (typeof ink === 'number') {
-      return palette.inks[ink] ?? palette.paper;
-    }
-    const color =
-      palette.inks[inkCursor.current % palette.inks.length] ?? palette.paper;
-    inkCursor.current += 1;
+    const color = inkColor(palette, ink, inkCursor.current);
+    if (ink === 'auto') inkCursor.current += 1;
     return color;
   };
 
@@ -107,10 +109,18 @@ export function App() {
     session.setPaper(next.paper);
   };
 
-  const handleCustomChange = (paper: string, inks: readonly string[]) => {
-    setCustomPalette(paper, inks);
+  const handleCustomChange = (colors: PaletteColors) => {
+    setCustomPalette(colors);
     if (paletteId === CUSTOM_PALETTE_ID) {
-      session.setPaper(paper);
+      session.setPaper(colors.paper);
+    }
+  };
+
+  const handleAuto = () => {
+    const replaced = !snapshot.isEmpty;
+    session.drawAuto(palette);
+    if (replaced) {
+      openToast('info', 'おまかせの絵に置き換えました。「もどす」で戻せます');
     }
   };
 
@@ -187,20 +197,25 @@ export function App() {
         </header>
         <main className={styles.main}>
           <section className={styles.stage}>
-            <div className={styles.canvasFrame}>
-              <CanvasStage
-                paper={palette.paper}
-                session={session}
-                showWelcome={snapshot.isEmpty && !snapshot.canUndo}
-                styleForStroke={styleForStroke}
-                unsupported={snapshot.status === 'unsupported'}
-              />
-            </div>
+            <CanvasStage
+              paper={palette.paper}
+              session={session}
+              shape={snapshot.shape}
+              showWelcome={snapshot.isEmpty && !snapshot.canUndo}
+              styleForStroke={styleForStroke}
+              unsupported={snapshot.status === 'unsupported'}
+            />
             <p className={styles.hint}>{HINTS[tool]}</p>
           </section>
           <div className={styles.panel}>
             <ControlPanel
               customPalette={customPalette}
+              shape={snapshot.shape}
+              shapeLocked={!snapshot.isEmpty}
+              onAuto={handleAuto}
+              onShapeChange={(shape) => {
+                session.setShape(shape);
+              }}
               ink={ink}
               palette={palette}
               paletteId={paletteId}

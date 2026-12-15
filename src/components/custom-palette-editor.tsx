@@ -1,42 +1,53 @@
-import { PALETTES } from '../engine/palettes';
-import type { Palette } from '../engine/palettes';
-import { INK_SLOTS } from './ink-slots';
+import { PAINT_INDICES, PALETTES, withPaint } from '../engine/palettes';
+import type { Palette, PaletteColors } from '../engine/palettes';
 
 import styles from './custom-palette-editor.module.css';
 
 type CustomPaletteEditorProps = {
   palette: Palette;
-  onChange: (paper: string, inks: readonly string[]) => void;
+  onChange: (colors: PaletteColors) => void;
 };
 
-/** じぶんいろをえらぶエディタ。えのぐ5色とキャンバスの色 */
+/** じぶんいろをえらぶエディタ。えのぐ4色とさし色とキャンバスの色 */
 export function CustomPaletteEditor({
   palette,
   onChange,
 }: CustomPaletteEditorProps) {
-  const setInk = (index: number, color: string) => {
-    onChange(
-      palette.paper,
-      palette.inks.map((ink, i) => (i === index ? color : ink)),
-    );
+  const colors: PaletteColors = {
+    paper: palette.paper,
+    paints: palette.paints,
+    accent: palette.accent,
   };
 
   return (
     <div className={styles.root}>
       <p className={styles.title}>じぶんいろをえらぶ</p>
       <div className={styles.row}>
-        {palette.inks.map((ink, index) => (
+        {PAINT_INDICES.map((index) => (
           <input
-            key={INK_SLOTS[index] ?? ink}
+            key={index}
             aria-label={`えのぐ ${index + 1} の色`}
             className={styles.picker}
             type="color"
-            value={ink}
+            value={palette.paints[index]}
             onChange={(event) => {
-              setInk(index, event.target.value);
+              onChange({
+                ...colors,
+                paints: withPaint(palette.paints, index, event.target.value),
+              });
             }}
           />
         ))}
+        <span aria-hidden className={styles.divider} />
+        <input
+          aria-label="さし色"
+          className={styles.picker}
+          type="color"
+          value={palette.accent}
+          onChange={(event) => {
+            onChange({ ...colors, accent: event.target.value });
+          }}
+        />
         <span aria-hidden className={styles.divider} />
         <input
           aria-label="キャンバスの色"
@@ -44,11 +55,11 @@ export function CustomPaletteEditor({
           type="color"
           value={palette.paper}
           onChange={(event) => {
-            onChange(event.target.value, palette.inks);
+            onChange({ ...colors, paper: event.target.value });
           }}
         />
       </div>
-      <p className={styles.note}>左がえのぐ5色、右端がキャンバスの色</p>
+      <p className={styles.note}>左からえのぐ4色、さし色、キャンバスの色</p>
       <div className={styles.presets}>
         <span className={styles.presetsLabel}>下敷きにする:</span>
         {PALETTES.map((preset) => (
@@ -57,7 +68,11 @@ export function CustomPaletteEditor({
             className={styles.preset}
             type="button"
             onClick={() => {
-              onChange(preset.paper, [...preset.inks]);
+              onChange({
+                paper: preset.paper,
+                paints: preset.paints,
+                accent: preset.accent,
+              });
             }}
           >
             {preset.name}

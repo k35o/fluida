@@ -1,9 +1,9 @@
 import type { RGB } from '../color';
+import { LONG_EDGE_PIXELS, shapeExtent } from '../shape';
+import type { Extent, Shape } from '../shape';
 import type { Point, Tool } from '../stroke';
 import { SEGMENT_FLOATS } from '../stroke-trace';
 import { DISPLAY_SHADER, STROKE_SHADER } from './shaders';
-
-export const PAINT_RESOLUTION = 2048;
 
 export type StrokeParams = {
   tool: Tool;
@@ -20,7 +20,7 @@ const PAINT_FORMAT = 'rgba16float';
 const MASK_FORMAT = 'r16float';
 const DEPTH_FORMAT = 'depth16unorm';
 const EXPORT_FORMAT = 'rgba8unorm';
-const STROKE_UNIFORM_BYTES = 80;
+const STROKE_UNIFORM_BYTES = 96;
 const DISPLAY_UNIFORM_BYTES = 32;
 const SEGMENT_BYTES = SEGMENT_FLOATS * 4;
 
@@ -40,8 +40,24 @@ const SEGMENT_BUFFERS: GPUVertexBufferLayout[] = [
   },
 ];
 
+type Surface = {
+  extent: Extent;
+  width: number;
+  height: number;
+  paint: GPUTexture;
+  snap: GPUTexture;
+  mask: GPUTexture;
+  depth: GPUTexture;
+  strokeGroup: GPUBindGroup;
+  maskGroup: GPUBindGroup;
+  displayGroup: GPUBindGroup;
+};
+
 export class Painter {
-  static async create(canvas: HTMLCanvasElement): Promise<Painter | null> {
+  static async create(
+    canvas: HTMLCanvasElement,
+    shape: Shape,
+  ): Promise<Painter | null> {
     if (!('gpu' in navigator)) return null;
     const adapter = await navigator.gpu.requestAdapter();
     if (!adapter) return null;
@@ -51,26 +67,23 @@ export class Painter {
       device.destroy();
       return null;
     }
-    return new Painter(device, context);
+    return new Painter(device, context, shape);
   }
 
   private readonly device: GPUDevice;
   private readonly context: GPUCanvasContext;
   private readonly canvasFormat: GPUTextureFormat;
 
-  private readonly paint: GPUTexture;
-  private readonly snap: GPUTexture;
-  private readonly mask: GPUTexture;
-  private readonly depth: GPUTexture;
-
   private readonly strokeUniforms: GPUBuffer;
   private readonly displayUniforms: GPUBuffer;
   private segmentBuffer: GPUBuffer;
   private segmentCapacity = 1024;
 
-  private readonly strokeGroup: GPUBindGroup;
-  private readonly maskGroup: GPUBindGroup;
-  private readonly displayGroup: GPUBindGroup;
+  private readonly sampler: GPUSampler;
+  private readonly strokeLayout: GPUBindGroupLayout;
+  private readonly maskLayout: GPUBindGroupLayout;
+  private readonly displayGroupLayout: GPUBindGroupLayout;
+  private surface: Surface;
 
   private readonly maskPipelines: Record<
     'place' | 'scratch',
@@ -91,7 +104,11 @@ export class Painter {
   private paper: RGB = { r: 1, g: 1, b: 1 };
   private stroke: { tool: Tool; radius: number } | null = null;
 
-  private constructor(device: GPUDevice, context: GPUCanvasContext) {
+  private constructor(
+    device: GPUDevice,
+    context: GPUCanvasContext,
+    shape: Shape,
+  ) {
     this.device = device;
     this.context = context;
     this.canvasFormat = navigator.gpu.getPreferredCanvasFormat();
@@ -99,32 +116,6 @@ export class Painter {
       device,
       format: this.canvasFormat,
       alphaMode: 'opaque',
-    });
-
-    const size = [PAINT_RESOLUTION, PAINT_RESOLUTION];
-    this.paint = device.createTexture({
-      size,
-      format: PAINT_FORMAT,
-      usage:
-        GPUTextureUsage.RENDER_ATTACHMENT |
-        GPUTextureUsage.TEXTURE_BINDING |
-        GPUTextureUsage.COPY_SRC,
-    });
-    this.snap = device.createTexture({
-      size,
-      format: PAINT_FORMAT,
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-    });
-    this.mask = device.createTexture({
-      size,
-      format: MASK_FORMAT,
-      usage:
-        GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
-    });
-    this.depth = device.createTexture({
-      size,
-      format: DEPTH_FORMAT,
-      usage: GPUTextureUsage.RENDER_ATTACHMENT,
     });
 
     this.strokeUniforms = device.createBuffer({
@@ -137,12 +128,12 @@ export class Painter {
     });
     this.segmentBuffer = this.createSegmentBuffer(this.segmentCapacity);
 
-    const sampler = device.createSampler({
+    this.sampler = device.createSampler({
       magFilter: 'linear',
       minFilter: 'linear',
     });
 
-    const strokeLayout = device.createBindGroupLayout({
+    this.strokeLayout = device.createBindGroupLayout({
       entries: [
         {
           binding: 0,
@@ -153,12 +144,12 @@ export class Painter {
         { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
       ],
     });
-    const maskLayout = device.createBindGroupLayout({
+    this.maskLayout = device.createBindGroupLayout({
       entries: [
         { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: {} },
       ],
     });
-    const displayGroupLayout = device.createBindGroupLayout({
+    this.displayGroupLayout = device.createBindGroupLayout({
       entries: [
         {
           binding: 0,
@@ -170,33 +161,12 @@ export class Painter {
       ],
     });
 
-    this.strokeGroup = device.createBindGroup({
-      layout: strokeLayout,
-      entries: [
-        { binding: 0, resource: { buffer: this.strokeUniforms } },
-        { binding: 1, resource: this.snap.createView() },
-        { binding: 2, resource: sampler },
-      ],
-    });
-    this.maskGroup = device.createBindGroup({
-      layout: maskLayout,
-      entries: [{ binding: 0, resource: this.mask.createView() }],
-    });
-    this.displayGroup = device.createBindGroup({
-      layout: displayGroupLayout,
-      entries: [
-        { binding: 0, resource: { buffer: this.displayUniforms } },
-        { binding: 1, resource: this.paint.createView() },
-        { binding: 2, resource: sampler },
-      ],
-    });
-
     const strokeModule = device.createShaderModule({ code: STROKE_SHADER });
     const segmentLayout = device.createPipelineLayout({
-      bindGroupLayouts: [strokeLayout],
+      bindGroupLayouts: [this.strokeLayout],
     });
     const compositeLayout = device.createPipelineLayout({
-      bindGroupLayouts: [strokeLayout, maskLayout],
+      bindGroupLayouts: [this.strokeLayout, this.maskLayout],
     });
 
     const maskPipeline = (entryPoint: string) =>
@@ -253,9 +223,25 @@ export class Painter {
 
     this.displayModule = device.createShaderModule({ code: DISPLAY_SHADER });
     this.displayLayout = device.createPipelineLayout({
-      bindGroupLayouts: [displayGroupLayout],
+      bindGroupLayouts: [this.displayGroupLayout],
     });
 
+    this.surface = this.createSurface(shape);
+    this.clear();
+  }
+
+  /** 絵の形を変える。いまの絵は消える */
+  setShape(shape: Shape): void {
+    const previous = this.surface;
+    this.surface = this.createSurface(shape);
+    for (const texture of [
+      previous.paint,
+      previous.snap,
+      previous.mask,
+      previous.depth,
+    ]) {
+      texture.destroy();
+    }
     this.clear();
   }
 
@@ -269,7 +255,7 @@ export class Painter {
       .beginRenderPass({
         colorAttachments: [
           {
-            view: this.paint.createView(),
+            view: this.surface.paint.createView(),
             loadOp: 'clear',
             storeOp: 'store',
             clearValue: [0, 0, 0, 0],
@@ -281,6 +267,7 @@ export class Painter {
   }
 
   beginStroke(params: StrokeParams): void {
+    const { surface } = this;
     const data = new ArrayBuffer(STROKE_UNIFORM_BYTES);
     const floats = new Float32Array(data);
     floats.set([params.color.r, params.color.g, params.color.b, 1], 0);
@@ -290,29 +277,30 @@ export class Painter {
       [params.origin.x, params.origin.y, params.perp.x, params.perp.y],
       12,
     );
-    floats.set([params.radius, params.reach, 1 / PAINT_RESOLUTION], 16);
+    floats.set([params.radius, params.reach, 1 / LONG_EDGE_PIXELS], 16);
     new Uint32Array(data, 76, 1)[0] = params.seed;
+    floats.set([surface.extent.width, surface.extent.height], 20);
     this.device.queue.writeBuffer(this.strokeUniforms, 0, data);
     this.stroke = { tool: params.tool, radius: params.radius };
 
     const encoder = this.device.createCommandEncoder();
     encoder.copyTextureToTexture(
-      { texture: this.paint },
-      { texture: this.snap },
-      [PAINT_RESOLUTION, PAINT_RESOLUTION],
+      { texture: surface.paint },
+      { texture: surface.snap },
+      [surface.width, surface.height],
     );
     encoder
       .beginRenderPass({
         colorAttachments: [
           {
-            view: this.mask.createView(),
+            view: surface.mask.createView(),
             loadOp: 'clear',
             storeOp: 'store',
             clearValue: [0, 0, 0, 0],
           },
         ],
         depthStencilAttachment: {
-          view: this.depth.createView(),
+          view: surface.depth.createView(),
           depthLoadOp: 'clear',
           depthStoreOp: 'store',
           depthClearValue: 1,
@@ -324,7 +312,7 @@ export class Painter {
 
   /** beginStroke で始めたひと筆に、区間を描き足す */
   drawSegments(segments: Float32Array, count: number): void {
-    const { stroke } = this;
+    const { stroke, surface } = this;
     if (!stroke || count === 0) return;
     this.ensureSegmentCapacity(count);
     this.device.queue.writeBuffer(
@@ -339,27 +327,35 @@ export class Painter {
     if (stroke.tool === 'knife') {
       const pass = encoder.beginRenderPass({
         colorAttachments: [
-          { view: this.paint.createView(), loadOp: 'load', storeOp: 'store' },
+          {
+            view: surface.paint.createView(),
+            loadOp: 'load',
+            storeOp: 'store',
+          },
         ],
         depthStencilAttachment: {
-          view: this.depth.createView(),
+          view: surface.depth.createView(),
           depthLoadOp: 'load',
           depthStoreOp: 'store',
         },
       });
       pass.setPipeline(this.knifePipeline);
-      pass.setBindGroup(0, this.strokeGroup);
+      pass.setBindGroup(0, surface.strokeGroup);
       pass.setVertexBuffer(0, this.segmentBuffer);
       pass.draw(6, count);
       pass.end();
     } else {
       const maskPass = encoder.beginRenderPass({
         colorAttachments: [
-          { view: this.mask.createView(), loadOp: 'load', storeOp: 'store' },
+          {
+            view: surface.mask.createView(),
+            loadOp: 'load',
+            storeOp: 'store',
+          },
         ],
       });
       maskPass.setPipeline(this.maskPipelines[stroke.tool]);
-      maskPass.setBindGroup(0, this.strokeGroup);
+      maskPass.setBindGroup(0, surface.strokeGroup);
       maskPass.setVertexBuffer(0, this.segmentBuffer);
       maskPass.draw(6, count);
       maskPass.end();
@@ -367,17 +363,22 @@ export class Painter {
       const scissor = scissorFor(
         segments,
         count,
-        stroke.radius * 1.3 + 4 / PAINT_RESOLUTION,
+        stroke.radius * 1.3 + 4 / LONG_EDGE_PIXELS,
+        surface,
       );
       if (scissor) {
         const compositePass = encoder.beginRenderPass({
           colorAttachments: [
-            { view: this.paint.createView(), loadOp: 'load', storeOp: 'store' },
+            {
+              view: surface.paint.createView(),
+              loadOp: 'load',
+              storeOp: 'store',
+            },
           ],
         });
         compositePass.setPipeline(this.compositePipelines[stroke.tool]);
-        compositePass.setBindGroup(0, this.strokeGroup);
-        compositePass.setBindGroup(1, this.maskGroup);
+        compositePass.setBindGroup(0, surface.strokeGroup);
+        compositePass.setBindGroup(1, surface.maskGroup);
         compositePass.setScissorRect(
           scissor.x,
           scissor.y,
@@ -401,43 +402,108 @@ export class Painter {
     );
   }
 
-  async exportPng(size: number): Promise<Blob> {
+  /** 長い辺を longEdge ピクセルにした PNG */
+  async exportPng(longEdge: number): Promise<Blob> {
+    const { extent } = this.surface;
+    const width = Math.round(longEdge * extent.width);
+    const height = Math.round(longEdge * extent.height);
     const target = this.device.createTexture({
-      size: [size, size],
+      size: [width, height],
       format: EXPORT_FORMAT,
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
     });
-    this.renderDisplay(target, EXPORT_FORMAT, size, size);
+    this.renderDisplay(target, EXPORT_FORMAT, width, height);
 
-    const bytesPerRow = Math.ceil((size * 4) / 256) * 256;
+    const bytesPerRow = Math.ceil((width * 4) / 256) * 256;
     const buffer = this.device.createBuffer({
-      size: bytesPerRow * size,
+      size: bytesPerRow * height,
       usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
     });
     const encoder = this.device.createCommandEncoder();
     encoder.copyTextureToBuffer({ texture: target }, { buffer, bytesPerRow }, [
-      size,
-      size,
+      width,
+      height,
     ]);
     this.device.queue.submit([encoder.finish()]);
     await buffer.mapAsync(GPUMapMode.READ);
 
     const rows = new Uint8Array(buffer.getMappedRange());
-    const pixels = new Uint8ClampedArray(size * size * 4);
-    for (let y = 0; y < size; y++) {
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y++) {
       pixels.set(
-        rows.subarray(y * bytesPerRow, y * bytesPerRow + size * 4),
-        y * size * 4,
+        rows.subarray(y * bytesPerRow, y * bytesPerRow + width * 4),
+        y * width * 4,
       );
     }
     buffer.unmap();
     buffer.destroy();
     target.destroy();
-    return encodePng(new ImageData(pixels, size, size));
+    return encodePng(new ImageData(pixels, width, height));
   }
 
   destroy(): void {
     this.device.destroy();
+  }
+
+  private createSurface(shape: Shape): Surface {
+    const { device } = this;
+    const extent = shapeExtent(shape);
+    const width = Math.round(extent.width * LONG_EDGE_PIXELS);
+    const height = Math.round(extent.height * LONG_EDGE_PIXELS);
+    const size = [width, height];
+    const paint = device.createTexture({
+      size,
+      format: PAINT_FORMAT,
+      usage:
+        GPUTextureUsage.RENDER_ATTACHMENT |
+        GPUTextureUsage.TEXTURE_BINDING |
+        GPUTextureUsage.COPY_SRC,
+    });
+    const snap = device.createTexture({
+      size,
+      format: PAINT_FORMAT,
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+    const mask = device.createTexture({
+      size,
+      format: MASK_FORMAT,
+      usage:
+        GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    });
+    const depth = device.createTexture({
+      size,
+      format: DEPTH_FORMAT,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT,
+    });
+    return {
+      extent,
+      width,
+      height,
+      paint,
+      snap,
+      mask,
+      depth,
+      strokeGroup: device.createBindGroup({
+        layout: this.strokeLayout,
+        entries: [
+          { binding: 0, resource: { buffer: this.strokeUniforms } },
+          { binding: 1, resource: snap.createView() },
+          { binding: 2, resource: this.sampler },
+        ],
+      }),
+      maskGroup: device.createBindGroup({
+        layout: this.maskLayout,
+        entries: [{ binding: 0, resource: mask.createView() }],
+      }),
+      displayGroup: device.createBindGroup({
+        layout: this.displayGroupLayout,
+        entries: [
+          { binding: 0, resource: { buffer: this.displayUniforms } },
+          { binding: 1, resource: paint.createView() },
+          { binding: 2, resource: this.sampler },
+        ],
+      }),
+    };
   }
 
   private renderDisplay(
@@ -446,8 +512,18 @@ export class Painter {
     width: number,
     height: number,
   ): void {
+    const { extent } = this.surface;
     const data = new Float32Array(DISPLAY_UNIFORM_BYTES / 4);
-    data.set([this.paper.r, this.paper.g, this.paper.b, 1, width, height]);
+    data.set([
+      this.paper.r,
+      this.paper.g,
+      this.paper.b,
+      1,
+      width,
+      height,
+      extent.width,
+      extent.height,
+    ]);
     this.device.queue.writeBuffer(this.displayUniforms, 0, data);
 
     const encoder = this.device.createCommandEncoder();
@@ -457,7 +533,7 @@ export class Painter {
       ],
     });
     pass.setPipeline(this.displayPipeline(format));
-    pass.setBindGroup(0, this.displayGroup);
+    pass.setBindGroup(0, this.surface.displayGroup);
     pass.draw(3);
     pass.end();
     this.device.queue.submit([encoder.finish()]);
@@ -498,6 +574,7 @@ function scissorFor(
   segments: Float32Array,
   count: number,
   margin: number,
+  bounds: { width: number; height: number },
 ): { x: number; y: number; width: number; height: number } | null {
   let minX = Infinity;
   let minY = Infinity;
@@ -514,12 +591,12 @@ function scissorFor(
       maxY = Math.max(maxY, y);
     }
   }
-  const toPixel = (value: number) =>
-    Math.min(PAINT_RESOLUTION, Math.max(0, value * PAINT_RESOLUTION));
-  const x = Math.floor(toPixel(minX - margin));
-  const y = Math.floor(toPixel(minY - margin));
-  const width = Math.ceil(toPixel(maxX + margin)) - x;
-  const height = Math.ceil(toPixel(maxY + margin)) - y;
+  const toPixel = (value: number, limit: number) =>
+    Math.min(limit, Math.max(0, value * LONG_EDGE_PIXELS));
+  const x = Math.floor(toPixel(minX - margin, bounds.width));
+  const y = Math.floor(toPixel(minY - margin, bounds.height));
+  const width = Math.ceil(toPixel(maxX + margin, bounds.width)) - x;
+  const height = Math.ceil(toPixel(maxY + margin, bounds.height)) - y;
   if (width <= 0 || height <= 0) return null;
   return { x, y, width, height };
 }

@@ -1,8 +1,18 @@
-.row {
+.choices {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(var(--spacing) * 3);
+}
+
+.swatches {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: calc(var(--spacing) * 2.5);
+  gap: calc(var(--spacing) * 2);
+}
+
+.accent {
+  margin-inline-start: calc(var(--spacing) * 2);
 }
 
 .cycle {

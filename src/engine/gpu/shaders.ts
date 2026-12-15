@@ -52,6 +52,7 @@ struct Stroke {
   reach: f32,
   texel: f32,
   seed: u32,
+  extent: vec2f,
 };
 
 @group(0) @binding(0) var<uniform> stroke: Stroke;
@@ -97,7 +98,8 @@ fn vs_segment(
   let along = select(a - dir * margin, b + dir * margin, corner.x > 0.5);
   let uv = along + normal * margin * corner.y;
   var out: Segment;
-  out.position = vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
+  let clip = uv / stroke.extent;
+  out.position = vec4f(clip.x * 2.0 - 1.0, 1.0 - clip.y * 2.0, 0.0, 1.0);
   out.ends = ends;
   out.start = start;
   return out;
@@ -152,7 +154,7 @@ fn fs_knife(in: Segment) -> KnifeOutput {
 
   let base = textureLoad(snapTexture, vec2i(in.position.xy), 0);
   let carried = textureSampleLevel(
-    snapTexture, linearSampler, stroke.origin + stroke.perp * s * r * 0.95, 0.0,
+    snapTexture, linearSampler, (stroke.origin + stroke.perp * s * r * 0.95) / stroke.extent, 0.0,
   );
   var color = mix(base, carried, carry);
   let ridge = smoothstep(0.78, 0.92, vnoise(vec2f(s * 190.0, 0.5), stroke.seed + 11u)) * inside;
@@ -201,6 +203,7 @@ ${NOISE}
 struct Display {
   paper: vec4f,
   size: vec2f,
+  extent: vec2f,
 };
 
 @group(0) @binding(0) var<uniform> display: Display;
@@ -211,13 +214,14 @@ struct Display {
 fn fs_display(@builtin(position) position: vec4f) -> @location(0) vec4f {
   let uv = position.xy / display.size;
   let paint = textureSampleLevel(paintTexture, paintSampler, uv, 0.0);
+  let at = uv * display.extent;
   let alpha = clamp(paint.a, 0.0, 1.0);
   var color = mix(display.paper.rgb, paint.rgb / max(alpha, 1e-4), smoothstep(0.02, 0.5, alpha));
-  color *= 0.965 + 0.05 * fbm(uv * 260.0, 101u);
-  color *= 1.0 + (fbm(uv * 9.0, 103u) - 0.5) * 0.05;
+  color *= 0.965 + 0.05 * fbm(at * 260.0, 101u);
+  color *= 1.0 + (fbm(at * 9.0, 103u) - 0.5) * 0.05;
   let gray = dot(color, vec3f(0.299, 0.587, 0.114));
   color = mix(vec3f(gray), color, 0.92);
-  color += (hash(vec2i(floor(uv * 1680.0)), 107u) - 0.5) * 0.025;
+  color += (hash(vec2i(floor(at * 1680.0)), 107u) - 0.5) * 0.025;
   return vec4f(clamp(color, vec3f(0.0), vec3f(1.0)), 1.0);
 }
 `;
