@@ -4,7 +4,6 @@ import type { StrokeParams } from './gpu/painter';
 import { KNIFE_REACH, STROKE_RADIUS } from './stroke';
 import type { Point, Stroke } from './stroke';
 import { StrokeTrace } from './stroke-trace';
-import type { Anchor } from './stroke-trace';
 
 /** ひと筆を受け取って描く先。Painter が満たす */
 export type StrokeTarget = {
@@ -19,11 +18,7 @@ export function traceFor(
   stroke: Stroke,
   points: [Point, ...Point[]] = stroke.points,
 ): StrokeTrace {
-  return new StrokeTrace(
-    stroke.tool,
-    STROKE_RADIUS[stroke.tool][stroke.size],
-    points,
-  );
+  return new StrokeTrace(stroke.tool, points);
 }
 
 /** trace にまだ描いていない区間があれば描く */
@@ -34,19 +29,17 @@ export function drawBatch(
 ): void {
   const batch = trace.take();
   if (!batch) return;
-  if (batch.first) target.beginStroke(strokeParams(stroke, trace.anchor));
+  if (batch.first) target.beginStroke(strokeParams(stroke));
   target.drawSegments(batch.segments, batch.count);
 }
 
-function strokeParams(stroke: Stroke, anchor: Anchor | null): StrokeParams {
+function strokeParams(stroke: Stroke): StrokeParams {
   const radius = STROKE_RADIUS[stroke.tool][stroke.size];
   const shared = {
     tool: stroke.tool,
     radius,
     seed: stroke.seed,
     reach: radius * KNIFE_REACH,
-    origin: anchor?.origin ?? stroke.points[0],
-    perp: anchor?.perp ?? { x: 0, y: 1 },
   };
   switch (stroke.tool) {
     case 'place': {

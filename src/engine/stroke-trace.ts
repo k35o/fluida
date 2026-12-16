@@ -6,9 +6,6 @@ export const MIN_POINT_SPACING = 0.002;
 /** 区間ひとつの値の数（始点 x, y、終点 x, y、始点までになぞった距離） */
 export const SEGMENT_FLOATS = 5;
 
-/** へらが絵の具を運び出す位置と、絵の具を並べる向き */
-export type Anchor = { origin: Point; perp: Point };
-
 export type TraceBatch = {
   first: boolean;
   count: number;
@@ -19,22 +16,15 @@ export class StrokeTrace {
   readonly points: [Point, ...Point[]];
   private readonly distances: number[] = [0];
   private readonly tool: Tool;
-  private readonly radius: number;
   private drawnUntil = 1;
-  private anchorValue: Anchor | null = null;
   private startedValue = false;
 
-  constructor(tool: Tool, radius: number, points: [Point, ...Point[]]) {
+  constructor(tool: Tool, points: [Point, ...Point[]]) {
     this.tool = tool;
-    this.radius = radius;
     this.points = points;
     for (let i = 1; i < points.length; i++) {
       this.pushDistance(i);
     }
-  }
-
-  get anchor(): Anchor | null {
-    return this.anchorValue;
   }
 
   get started(): boolean {
@@ -50,10 +40,6 @@ export class StrokeTrace {
   }
 
   take(): TraceBatch | null {
-    if (this.tool === 'knife' && this.anchorValue === null) {
-      this.anchorValue = this.findAnchor();
-      if (this.anchorValue === null) return null;
-    }
     const first = !this.startedValue;
     const dot = first && this.tool !== 'knife';
     const count = (dot ? 1 : 0) + this.points.length - this.drawnUntil;
@@ -75,18 +61,6 @@ export class StrokeTrace {
     this.drawnUntil = this.points.length;
     this.startedValue = true;
     return { first, count, segments };
-  }
-
-  private findAnchor(): Anchor | null {
-    const origin = this.points[0];
-    const far = this.points.find(
-      (point) => distance(origin, point) >= this.radius * 0.5,
-    );
-    if (far === undefined) return null;
-    const length = distance(origin, far);
-    const dirX = (far.x - origin.x) / length;
-    const dirY = (far.y - origin.y) / length;
-    return { origin, perp: { x: -dirY, y: dirX } };
   }
 
   private pushDistance(index: number): void {

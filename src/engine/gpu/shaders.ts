@@ -46,8 +46,6 @@ struct Stroke {
   color: vec4f,
   light: vec4f,
   paper: vec4f,
-  origin: vec2f,
-  perp: vec2f,
   radius: f32,
   reach: f32,
   texel: f32,
@@ -127,6 +125,8 @@ struct KnifeOutput {
   @builtin(frag_depth) depth: f32,
 };
 
+const KNIFE_TAPS = 40;
+
 // 区間が重なるところは、深度でいちばん近い区間の結果を残す。後の区間で
 // 上書きすると、その縁のかすれが前の区間の運んだ絵の具を消してしまう
 @fragment
@@ -136,10 +136,9 @@ fn fs_knife(in: Segment) -> KnifeOutput {
   let b = in.ends.zw;
   let dir = direction(a, b);
   let perp = vec2f(-dir.y, dir.x);
-  let t = clamp((in.start + dot(uv - a, dir)) / stroke.reach, 0.0, 1.0);
+  let travelled = max(in.start + dot(uv - a, dir), 0.0);
   let s = dot(uv - a, perp) / stroke.radius;
-  let r = stroke.radius
-    * (1.0 - 0.08 * vnoise(vec2f(t * 30.0, 0.5), stroke.seed) - 0.25 * smoothstep(0.75, 1.0, t));
+  let r = stroke.radius * (1.0 - 0.08 * vnoise(vec2f(travelled / stroke.radius * 4.0, 0.5), stroke.seed));
   let d = segment_distance(uv, a, b);
   let inside = 1.0 - smoothstep(r - 1.5 * stroke.texel, r, d);
   if (inside <= 0.0) {
@@ -150,12 +149,27 @@ fn fs_knife(in: Segment) -> KnifeOutput {
     + 0.3 * vnoise(vec2f(s * 47.0, 0.5), stroke.seed + 3u)
     + 0.15 * vnoise(vec2f(s * 160.0, 0.5), stroke.seed + 7u);
   let load = streak * (1.0 - 0.45 * smoothstep(0.6, 1.0, abs(s)));
-  let carry = smoothstep(t - 0.015, t + 0.015, pow(load, 0.8) * 1.25) * inside;
+
+  let drag = stroke.reach * (0.25 + 0.75 * load);
+  // 通り道を戻って色を拾うのは、なぞり始めまでにする。その手前の色まで拾うと、
+  // へらが触れていない所のえのぐが運ばれてくる。
+  let back = min(travelled, drag * 2.0);
+  let jitter = hash(vec2i(in.position.xy), stroke.seed + 23u);
+  var gathered = vec4f(0.0);
+  var total = 0.0;
+  for (var i = 0; i < KNIFE_TAPS; i++) {
+    let lag = (f32(i) + jitter) / f32(KNIFE_TAPS) * back;
+    let weight = exp(-lag / (drag * 0.6));
+    gathered += weight * textureSampleLevel(snapTexture, linearSampler, (uv - dir * lag) / stroke.extent, 0.0);
+    total += weight;
+  }
+  gathered /= total;
+  // 油絵の具は厚いので、薄くのびても透けにくくする
+  let body = smoothstep(0.04, 0.3, gathered.a);
+  let carried = vec4f(gathered.rgb / max(gathered.a, 1e-4) * body, body);
 
   let base = textureLoad(snapTexture, vec2i(in.position.xy), 0);
-  let carried = textureSampleLevel(
-    snapTexture, linearSampler, (stroke.origin + stroke.perp * s * r * 0.95) / stroke.extent, 0.0,
-  );
+  let carry = mix(0.5, 1.0, smoothstep(0.25, 0.65, load)) * inside;
   var color = mix(base, carried, carry);
   let ridge = smoothstep(0.78, 0.92, vnoise(vec2f(s * 190.0, 0.5), stroke.seed + 11u)) * inside;
   let groove = smoothstep(0.8, 0.95, vnoise(vec2f(s * 260.0, 0.5), stroke.seed + 19u)) * inside;
