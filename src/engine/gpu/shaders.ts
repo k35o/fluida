@@ -127,8 +127,6 @@ struct KnifeOutput {
 
 const KNIFE_TAPS = 40;
 
-// 通り道を戻って色を拾うのは、なぞり始めまでにする。その手前の色まで拾うと、
-// へらが触れていない所のえのぐが運ばれてくる。
 // 区間が重なるところは、深度でいちばん近い区間の結果を残す。後の区間で
 // 上書きすると、その縁のかすれが前の区間の運んだ絵の具を消してしまう
 @fragment
@@ -153,6 +151,8 @@ fn fs_knife(in: Segment) -> KnifeOutput {
   let load = streak * (1.0 - 0.45 * smoothstep(0.6, 1.0, abs(s)));
 
   let drag = stroke.reach * (0.25 + 0.75 * load);
+  // 通り道を戻って色を拾うのは、なぞり始めまでにする。その手前の色まで拾うと、
+  // へらが触れていない所のえのぐが運ばれてくる。
   let back = min(travelled, drag * 2.0);
   let jitter = hash(vec2i(in.position.xy), stroke.seed + 23u);
   var gathered = vec4f(0.0);
