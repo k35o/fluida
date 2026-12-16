@@ -1,7 +1,7 @@
 import type { RGB } from '../color';
 import { LONG_EDGE_PIXELS, shapeExtent } from '../shape';
 import type { Extent, Shape } from '../shape';
-import type { Point, Tool } from '../stroke';
+import type { Tool } from '../stroke';
 import { SEGMENT_FLOATS } from '../stroke-trace';
 import { DISPLAY_SHADER, STROKE_SHADER } from './shaders';
 
@@ -11,8 +11,6 @@ export type StrokeParams = {
   seed: number;
   color: RGB;
   light: RGB;
-  origin: Point;
-  perp: Point;
   reach: number;
 };
 
@@ -20,7 +18,7 @@ const PAINT_FORMAT = 'rgba16float';
 const MASK_FORMAT = 'r16float';
 const DEPTH_FORMAT = 'depth16unorm';
 const EXPORT_FORMAT = 'rgba8unorm';
-const STROKE_UNIFORM_BYTES = 96;
+const STROKE_UNIFORM_BYTES = 80;
 const DISPLAY_UNIFORM_BYTES = 32;
 const SEGMENT_BYTES = SEGMENT_FLOATS * 4;
 
@@ -291,13 +289,9 @@ export class Painter {
     floats.set([params.color.r, params.color.g, params.color.b, 1], 0);
     floats.set([params.light.r, params.light.g, params.light.b, 1], 4);
     floats.set([this.paper.r, this.paper.g, this.paper.b, 1], 8);
-    floats.set(
-      [params.origin.x, params.origin.y, params.perp.x, params.perp.y],
-      12,
-    );
-    floats.set([params.radius, params.reach, 1 / surface.scale], 16);
-    new Uint32Array(data, 76, 1)[0] = params.seed;
-    floats.set([surface.extent.width, surface.extent.height], 20);
+    floats.set([params.radius, params.reach, 1 / surface.scale], 12);
+    new Uint32Array(data, 60, 1)[0] = params.seed;
+    floats.set([surface.extent.width, surface.extent.height], 16);
     this.device.queue.writeBuffer(this.strokeUniforms, 0, data);
     this.stroke = { tool: params.tool, radius: params.radius };
 
