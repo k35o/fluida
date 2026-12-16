@@ -19,12 +19,12 @@ export type Stroke = StrokeStyle & {
 
 /**
  * 道具の半径（キャンバスの一辺を 1 とする）。
- * ひっかきは線の太さの半分。
+ * ひっかきは、溝と両脇に盛り上がる絵の具を合わせた幅の半分。
  */
 export const STROKE_RADIUS = {
   place: { small: 0.022, medium: 0.045, large: 0.08 },
   knife: { small: 0.03, medium: 0.06, large: 0.1 },
-  scratch: { small: 0.0007, medium: 0.0012, large: 0.002 },
+  scratch: { small: 0.007, medium: 0.012, large: 0.02 },
 } as const satisfies Record<Tool, Record<Size, number>>;
 
 /** へらが絵の具を運べる距離（半径の何倍か） */

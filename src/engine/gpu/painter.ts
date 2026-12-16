@@ -15,7 +15,7 @@ export type StrokeParams = {
 };
 
 const PAINT_FORMAT = 'rgba16float';
-const MASK_FORMAT = 'r16float';
+const MASK_FORMAT = 'rgba8unorm';
 const DEPTH_FORMAT = 'depth16unorm';
 const EXPORT_FORMAT = 'rgba8unorm';
 const STROKE_UNIFORM_BYTES = 80;

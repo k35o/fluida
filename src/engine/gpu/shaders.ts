@@ -112,12 +112,48 @@ fn fs_mask_place(in: Segment) -> @location(0) vec4f {
   return vec4f(1.0 - smoothstep(r - 2.5 * stroke.texel, r, d), 0.0, 0.0, 0.0);
 }
 
+const TO_LIGHT = vec2f(-0.7071, -0.7071);
+
+// r に溝の濃さ、g に盛り上がりの高さ、b に溝の深さ、a に溝の範囲を書く。
+// 明暗をここで決めないのは、重なり合う区間が同じ所を別々の向きで照らして
+// しまうため。高さは区間をまたいで最大を取っても崩れないので、合成のときに
+// 傾きから照らす。ある区間の盛り上がりは隣の区間の溝にかかるので、合成の
+// ときに溝の範囲で消す
 @fragment
 fn fs_mask_scratch(in: Segment) -> @location(0) vec4f {
   let uv = in.position.xy * stroke.texel;
-  let d = segment_distance(uv, in.ends.xy, in.ends.zw);
-  let r = stroke.radius;
-  return vec4f(1.0 - smoothstep(r - stroke.texel, r + stroke.texel, d), 0.0, 0.0, 0.0);
+  let a = in.ends.xy;
+  let b = in.ends.zw;
+  let dir = direction(a, b);
+  let perp = vec2f(-dir.y, dir.x);
+  let along = dot(uv - a, dir);
+  let inside = clamp(along, 0.0, length(b - a));
+  let t = (in.start + inside) / stroke.radius;
+
+  let wobble = stroke.radius
+    * (0.3 * (vnoise(vec2f(t * 0.35, 2.5), stroke.seed + 29u) - 0.5)
+      + 0.1 * (vnoise(vec2f(t * 2.2, 3.5), stroke.seed + 47u) - 0.5));
+  let across = dot(uv - a, perp) - wobble;
+  let d = length(vec2f(along - inside, across));
+  let side = select(-1.0, 1.0, across >= 0.0);
+
+  let push = 0.7 * vnoise(vec2f(t * 0.07, 0.5), stroke.seed + 31u)
+    + 0.3 * vnoise(vec2f(t * 0.4, 1.5), stroke.seed + 53u);
+  let pressure = 0.2 + 0.8 * smoothstep(0.2, 0.65, push);
+  let jag = vnoise(in.position.xy * 0.45, stroke.seed + 37u) - 0.5;
+  let groove = stroke.radius * 0.36 * pressure + stroke.texel * 1.6 * jag;
+  let cut = 1.0 - smoothstep(groove - stroke.texel, groove + stroke.texel, d);
+  let striation = vnoise(vec2f(across / (stroke.radius * 0.22), 0.5), stroke.seed + 41u);
+  let reveal = cut * (0.72 + 0.28 * striation) * smoothstep(0.18, 0.3, push);
+  let depth = cut * pressure * (1.0 - 0.6 * pow(d / max(groove, 1e-6), 2.0));
+
+  let width = (stroke.radius - groove) * (0.55 + 0.45 * pressure);
+  let x = (d - groove) / max(width, 1e-6);
+  let g = (x - 0.3) / 0.28;
+  let clump = 0.45 + 0.9 * vnoise(vec2f(t * 0.6, side * 5.0), stroke.seed + 43u);
+  let height = exp(-g * g) * step(0.0, x) * clump * pressure;
+
+  return vec4f(reveal, min(height, 1.0), depth, cut);
 }
 
 struct KnifeOutput {
@@ -197,17 +233,33 @@ fn fs_composite_place(@builtin(position) position: vec4f) -> @location(0) vec4f 
   return mix(base, paint, coverage);
 }
 
+fn scratch_height(pixel: vec2i) -> f32 {
+  let mask = textureLoad(maskTexture, pixel, 0);
+  return mask.g * (1.0 - mask.a) - 0.7 * mask.b;
+}
+
 @fragment
 fn fs_composite_scratch(@builtin(position) position: vec4f) -> @location(0) vec4f {
   let pixel = vec2i(position.xy);
   let base = textureLoad(snapTexture, pixel, 0);
-  let coverage = textureLoad(maskTexture, pixel, 0).r;
-  let uv = position.xy * stroke.texel;
-  let shown = mix(stroke.paper.rgb, base.rgb / max(base.a, 1e-4), smoothstep(0.02, 0.5, base.a));
-  let bright = dot(shown, vec3f(0.299, 0.587, 0.114)) > 0.5;
-  let line = select(stroke.light.rgb, stroke.color.rgb, bright);
-  let strength = coverage * (0.7 + 0.3 * vnoise(uv * 300.0, stroke.seed)) * 0.85;
-  return mix(base, vec4f(line, 1.0), strength);
+  let mask = textureLoad(maskTexture, pixel, 0);
+  let thick = smoothstep(0.02, 0.5, base.a);
+  let shown = mix(stroke.paper.rgb, base.rgb / max(base.a, 1e-4), thick);
+  let luma = vec3f(0.299, 0.587, 0.114);
+  let line = select(stroke.light.rgb, stroke.color.rgb, dot(shown, luma) > 0.5);
+  // 下地と絵の具が近い色だと、下地を見せても溝が見えないので、線の色に寄せて影にする
+  let apart = smoothstep(0.08, 0.2, abs(dot(shown, luma) - dot(stroke.paper.rgb, luma)));
+  let revealed = mix(mix(shown, line, 0.55), mix(stroke.paper.rgb, shown, 0.12), thick * apart);
+  let grain = smoothstep(0.35, 0.65, fbm(position.xy * stroke.texel * 700.0, stroke.seed + 59u));
+  let color = mix(base, vec4f(revealed, 1.0), mask.r * mix(0.25 + 0.6 * grain, 1.0, thick));
+
+  let gradient = vec2f(
+    scratch_height(pixel + vec2i(1, 0)) - scratch_height(pixel - vec2i(1, 0)),
+    scratch_height(pixel + vec2i(0, 1)) - scratch_height(pixel - vec2i(0, 1)),
+  ) * 0.5;
+  let facing = -dot(gradient, TO_LIGHT) * stroke.radius / stroke.texel * 0.12;
+  let relief = clamp(facing, -0.45, 0.4) * mix(0.3, 1.0, thick);
+  return vec4f(clamp(color.rgb * (1.0 + relief), vec3f(0.0), vec3f(color.a)), color.a);
 }
 `;
 
