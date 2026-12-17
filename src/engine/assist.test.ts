@@ -1,0 +1,185 @@
+import { describe, expect, it } from 'vite-plus/test';
+
+import { assistStage } from './assist';
+import type { AssistInput } from './assist';
+import { DEFAULT_PALETTE } from './palettes';
+import { shapeExtent } from './shape';
+import type { Point, Stroke } from './stroke';
+
+const SQUARE = shapeExtent('square');
+
+function line(from: Point, to: Point): [Point, ...Point[]] {
+  const points: [Point, ...Point[]] = [from];
+  for (let i = 1; i <= 50; i++) {
+    points.push({
+      x: from.x + ((to.x - from.x) * i) / 50,
+      y: from.y + ((to.y - from.y) * i) / 50,
+    });
+  }
+  return points;
+}
+
+function placed(
+  from: Point,
+  to: Point,
+  size: Stroke['size'] = 'large',
+): Stroke {
+  return {
+    tool: 'place',
+    size,
+    color: DEFAULT_PALETTE.paints[0],
+    seed: 1,
+    points: line(from, to),
+  };
+}
+
+function input(overrides: Partial<AssistInput>): AssistInput {
+  return {
+    stage: 'ground',
+    mine: [],
+    strokes: [],
+    palette: DEFAULT_PALETTE,
+    extent: SQUARE,
+    seed: 7,
+    ...overrides,
+  };
+}
+
+function middleOf(stroke: Stroke | undefined): Point {
+  if (!stroke) throw new Error('筆がない');
+  const sum = stroke.points.reduce(
+    (total, point) => ({ x: total.x + point.x, y: total.y + point.y }),
+    { x: 0, y: 0 },
+  );
+  return { x: sum.x / stroke.points.length, y: sum.y / stroke.points.length };
+}
+
+function startOf(stroke: Stroke | undefined): Point {
+  if (!stroke) throw new Error('筆がない');
+  return stroke.points[0];
+}
+
+function direction(stroke: Stroke): number {
+  const first = stroke.points[0];
+  const last = stroke.points.at(-1) ?? first;
+  return Math.abs(Math.atan2(last.y - first.y, last.x - first.x));
+}
+
+describe('assistStage', () => {
+  it('同じ引数からは同じ筆の列ができる', () => {
+    const mine = [placed({ x: 0.1, y: 0.5 }, { x: 0.9, y: 0.5 })];
+
+    expect(assistStage(input({ mine, strokes: mine }))).toStrictEqual(
+      assistStage(input({ mine, strokes: mine })),
+    );
+  });
+
+  describe('したぬり', () => {
+    it('人が塗った所には帯を重ねない', () => {
+      const mine = [
+        placed({ x: -0.1, y: 0.1 }, { x: 1.1, y: 0.1 }),
+        placed({ x: -0.1, y: 0.25 }, { x: 1.1, y: 0.25 }),
+        placed({ x: -0.1, y: 0.4 }, { x: 1.1, y: 0.4 }),
+      ];
+
+      const bands = assistStage(input({ mine, strokes: mine })).filter(
+        (stroke) => stroke.tool === 'place',
+      );
+
+      const centers = bands.map((stroke) => middleOf(stroke).y);
+      expect(bands.length).toBeGreaterThan(0);
+      expect(
+        Math.min(...centers.map((y) => Math.abs(y - 0.25))),
+      ).toBeGreaterThanOrEqual(0.17);
+    });
+
+    it('人が縦に塗れば、帯もへらも縦に引く', () => {
+      const mine = [placed({ x: 0.3, y: -0.1 }, { x: 0.3, y: 1.1 })];
+
+      const added = assistStage(input({ mine, strokes: mine }));
+
+      expect(added.map((stroke) => direction(stroke) > 1.2)).not.toContain(
+        false,
+      );
+    });
+
+    it('塗りつぶしたあとは、へらでならす', () => {
+      const tools = assistStage(input({})).map((stroke) => stroke.tool);
+
+      expect(tools.at(-1)).toBe('knife');
+      expect(tools.filter((tool) => tool === 'knife')).toHaveLength(4);
+    });
+  });
+
+  describe('かたまり', () => {
+    it('人が置いたかたまりを、へらで引きのばす', () => {
+      const mass = placed({ x: 0.45, y: 0.5 }, { x: 0.55, y: 0.5 }, 'medium');
+
+      const added = assistStage(
+        input({ stage: 'masses', mine: [mass], strokes: [mass] }),
+      );
+
+      expect(added.map((stroke) => stroke.tool)).toStrictEqual(['knife']);
+      const start = startOf(added[0]);
+      expect(start.x).toBeCloseTo(0.455, 2);
+      expect(start.y).toBeCloseTo(0.5, 2);
+    });
+
+    it('人が描いていなければ、かたまりを3つ置く', () => {
+      const added = assistStage(input({ stage: 'masses' }));
+
+      expect(added.filter((stroke) => stroke.tool === 'knife')).toHaveLength(3);
+    });
+  });
+
+  describe('さし色', () => {
+    it('人が描いていなければ、かたまりにいちばん近い三分割の点に置く', () => {
+      const mass = placed({ x: 0.7, y: 0.25 }, { x: 0.75, y: 0.25 }, 'medium');
+
+      const accent = assistStage(
+        input({ stage: 'accent', strokes: [mass] }),
+      ).find((stroke) => stroke.tool === 'place');
+
+      const middle = middleOf(accent);
+      expect(middle.x).toBeGreaterThan(0.55);
+      expect(middle.y).toBeLessThan(0.45);
+    });
+  });
+
+  describe('ひっかき', () => {
+    it('ひっかきの線は、えのぐばこのいちばん暗い色と明るい色で引く', () => {
+      const added = assistStage(input({ stage: 'scratch' }));
+
+      expect(
+        added
+          .filter((stroke) => stroke.tool === 'scratch')
+          .map((stroke) => [stroke.dark, stroke.light]),
+      ).toStrictEqual([
+        ['#0f3a64', '#f4f1ea'],
+        ['#0f3a64', '#f4f1ea'],
+        ['#0f3a64', '#f4f1ea'],
+      ]);
+    });
+
+    it('人がひっかいたら、その先に輪をひとつ足すだけにする', () => {
+      const mine: Stroke[] = [
+        {
+          tool: 'scratch',
+          size: 'small',
+          dark: '#0f3a64',
+          light: '#f4f1ea',
+          seed: 1,
+          points: line({ x: 0.2, y: 0.2 }, { x: 0.4, y: 0.3 }),
+        },
+      ];
+
+      const added = assistStage(
+        input({ stage: 'scratch', mine, strokes: mine }),
+      );
+
+      expect(added).toHaveLength(1);
+      const start = startOf(added[0]);
+      expect(Math.hypot(start.x - 0.4, start.y - 0.3)).toBeLessThan(0.15);
+    });
+  });
+});
