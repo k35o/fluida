@@ -6,7 +6,11 @@ import { CanvasStage } from './components/canvas-stage';
 import { ControlPanel } from './components/control-panel';
 import { ExportDialog } from './components/export-dialog';
 import { Gallery } from './components/gallery';
+import { GuideCard } from './components/guide-card';
+import { STAGE_GUIDES } from './components/stage-guides';
 import { decodeArtwork, encodeArtwork } from './engine/artwork';
+import { STAGES } from './engine/assist';
+import type { Stage } from './engine/assist';
 import {
   contrastPair,
   CUSTOM_PALETTE_ID,
@@ -198,6 +202,28 @@ export function App() {
     }
   };
 
+  const enterStage = (stage: Stage) => {
+    const guide = STAGE_GUIDES[stage];
+    setTool(guide.tool);
+    setSize(guide.size);
+    setInk(guide.ink);
+  };
+
+  const handleGuideStart = () => {
+    session.startGuide();
+    enterStage(STAGES[0]);
+  };
+
+  const handleNextStage = (stage: Stage) => {
+    const next = STAGES[STAGES.indexOf(stage) + 1];
+    session.nextStage();
+    if (next) {
+      enterStage(next);
+    } else {
+      openToast('success', 'できあがり。「のこす」で書き出せます');
+    }
+  };
+
   // まっさらにする操作は「もどす」で完全に復元できるため、
   // 確認ダイアログで止めずに即実行し、トーストで戻し方を案内する
   const handleClear = () => {
@@ -276,15 +302,34 @@ export function App() {
               }
               styleForStroke={styleForStroke}
               unsupported={snapshot.status === 'unsupported'}
-            />
-            <p className={styles.hint}>{HINTS[tool]}</p>
+              withGuide={snapshot.stage !== null}
+            >
+              {snapshot.stage ? (
+                <GuideCard
+                  stage={snapshot.stage}
+                  onAssist={() => {
+                    session.assist();
+                  }}
+                  onEnd={() => {
+                    session.endGuide();
+                  }}
+                  onNext={() => {
+                    if (snapshot.stage) handleNextStage(snapshot.stage);
+                  }}
+                />
+              ) : (
+                <p className={styles.hint}>{HINTS[tool]}</p>
+              )}
+            </CanvasStage>
           </section>
           <div className={styles.panel}>
             <ControlPanel
               customPalette={customPaletteShown}
               shape={snapshot.shape}
               shapeLocked={!snapshot.isEmpty}
+              guiding={snapshot.stage !== null}
               onAuto={handleAuto}
+              onGuide={handleGuideStart}
               onShapeChange={(shape) => {
                 session.setShape(shape);
               }}

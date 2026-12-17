@@ -1,4 +1,5 @@
 import { Button, Card, Separator, SparklesIcon } from '@k8ordo/ui';
+import { Layers } from 'lucide-react';
 
 import type { InkChoice, Palette, PaletteColors } from '../engine/palettes';
 import type { Shape } from '../engine/shape';
@@ -29,6 +30,9 @@ type ControlPanelProps = {
   ink: InkChoice;
   onInkChange: (ink: InkChoice) => void;
   onAuto: () => void;
+  /** 段階ごとに描いているあいだは true */
+  guiding: boolean;
+  onGuide: () => void;
 };
 
 export function ControlPanel({
@@ -47,6 +51,8 @@ export function ControlPanel({
   ink,
   onInkChange,
   onAuto,
+  guiding,
+  onGuide,
 }: ControlPanelProps) {
   return (
     <Card>
@@ -77,15 +83,28 @@ export function ControlPanel({
           <InkPicker ink={ink} palette={palette} onInkChange={onInkChange} />
         </div>
         <Separator color="subtle" orientation="horizontal" />
-        <Button
-          color="primary"
-          fullWidth
-          size="md"
-          startIcon={<SparklesIcon size="sm" />}
-          onClick={onAuto}
-        >
-          おまかせで描く
-        </Button>
+        <div className={styles.starters}>
+          <Button
+            color="secondary"
+            disabled={guiding}
+            fullWidth
+            size="md"
+            startIcon={<Layers aria-hidden size={16} />}
+            variant="outline"
+            onClick={onGuide}
+          >
+            いっしょに描く
+          </Button>
+          <Button
+            color="primary"
+            fullWidth
+            size="md"
+            startIcon={<SparklesIcon size="sm" />}
+            onClick={onAuto}
+          >
+            おまかせで描く
+          </Button>
+        </div>
       </div>
     </Card>
   );

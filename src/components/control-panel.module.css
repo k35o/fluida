@@ -10,3 +10,9 @@
   flex-direction: column;
   gap: calc(var(--spacing) * 5);
 }
+
+.starters {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 3);
+}
