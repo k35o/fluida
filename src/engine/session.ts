@@ -15,6 +15,7 @@ import type { Palette } from './palettes';
 import { Replay } from './replay';
 import { shapeExtent } from './shape';
 import type { Shape } from './shape';
+import { SteadyHand } from './steady-hand';
 import type { Point, Stroke, StrokeStyle } from './stroke';
 import { drawBatch, traceFor } from './stroke-draw';
 import type { StrokeTrace } from './stroke-trace';
@@ -36,7 +37,7 @@ export type SessionSnapshot = {
   isEmpty: boolean;
 };
 
-type ActiveStroke = { stroke: Stroke; trace: StrokeTrace };
+type ActiveStroke = { stroke: Stroke; trace: StrokeTrace; hand: SteadyHand };
 
 /**
  * 1枚の絵のセッション。ひと筆ごとの記録を正本に持ち、WebGPU で描く。
@@ -179,7 +180,11 @@ export class PaintSession {
   beginStroke(style: StrokeStyle, point: Point): void {
     if (this.active || !this.painter || this.exporting) return;
     const stroke: Stroke = { ...style, seed: randomSeed(), points: [point] };
-    this.active = { stroke, trace: traceFor(stroke) };
+    this.active = {
+      stroke,
+      trace: traceFor(stroke),
+      hand: new SteadyHand(point),
+    };
     this.advance();
   }
 
@@ -188,7 +193,8 @@ export class PaintSession {
     if (!active) return;
     let appended = false;
     for (const point of points) {
-      appended = active.trace.append(point) || appended;
+      const tip = active.hand.follow(point);
+      if (tip) appended = active.trace.append(tip) || appended;
     }
     if (appended) this.advance();
   }
@@ -196,6 +202,7 @@ export class PaintSession {
   endStroke(): void {
     const { active } = this;
     if (!active) return;
+    if (active.trace.append(active.hand.release())) this.advance();
     this.active = null;
     if (active.trace.started) {
       this.history = commit(this.history, {
@@ -363,9 +370,9 @@ export class PaintSession {
       drawBatch(painter, stroke, traceFor(stroke));
     }
     if (this.active) {
-      const { stroke } = this.active;
-      this.active = { stroke, trace: traceFor(stroke) };
-      drawBatch(painter, stroke, this.active.trace);
+      const trace = traceFor(this.active.stroke);
+      this.active = { ...this.active, trace };
+      drawBatch(painter, this.active.stroke, trace);
     }
     this.requestPresent();
   }
