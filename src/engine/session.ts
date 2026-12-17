@@ -1,5 +1,5 @@
 import type { Artwork } from './artwork';
-import { assistStage, STAGES } from './assist';
+import { assistStage, mergeAssist, STAGES } from './assist';
 import type { Stage } from './assist';
 import { generateAuto } from './auto';
 import { hexToRgb } from './color';
@@ -296,7 +296,14 @@ export class PaintSession {
       seed: randomSeed(),
     });
     if (added.length === 0) return false;
-    this.replace([...strokes, ...added]);
+    this.replace(
+      mergeAssist({
+        stage: guide.stage,
+        strokes,
+        since: guide.since,
+        added,
+      }),
+    );
     this.guide = { ...guide, since: strokes.length + added.length };
     return true;
   }

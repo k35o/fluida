@@ -54,6 +54,27 @@ export function assistStage(input: AssistInput): Stroke[] {
   return brush.strokes;
 }
 
+/**
+ * おてつだいの筆を、いまの絵の筆の列に入れる。したぬりは人がこの段階で
+ * 描いた筆の下に入れ、人の帯がおてつだいの帯に隠れないようにする。
+ * ほかの段階は人の筆の上に重ねる。
+ */
+export function mergeAssist({
+  stage,
+  strokes,
+  since,
+  added,
+}: {
+  stage: Stage;
+  strokes: readonly Stroke[];
+  /** この段階を始めたときの筆の数 */
+  since: number;
+  added: readonly Stroke[];
+}): Stroke[] {
+  if (stage !== 'ground') return [...strokes, ...added];
+  return [...strokes.slice(0, since), ...added, ...strokes.slice(since)];
+}
+
 const STEP = 0.008;
 const CELL = 0.025;
 const MAX_DRAGS = 6;

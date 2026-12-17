@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { assistStage } from './assist';
+import { assistStage, mergeAssist } from './assist';
 import type { AssistInput } from './assist';
 import { DEFAULT_PALETTE } from './palettes';
 import { shapeExtent } from './shape';
@@ -219,5 +219,33 @@ describe('assistStage', () => {
       const middle = middleOf(accent);
       expect(Math.hypot(middle.x - 0.2, middle.y - 0.2)).toBeLessThan(0.05);
     });
+  });
+});
+
+describe('mergeAssist', () => {
+  const before = placed({ x: 0, y: 0.1 }, { x: 1, y: 0.1 });
+  const mine = placed({ x: 0, y: 0.5 }, { x: 1, y: 0.5 });
+  const added = placed({ x: 0, y: 0.4 }, { x: 1, y: 0.4 });
+
+  it('したぬりのおてつだいは、人がこの段階で描いた筆の下に入れる', () => {
+    expect(
+      mergeAssist({
+        stage: 'ground',
+        strokes: [before, mine],
+        since: 1,
+        added: [added],
+      }),
+    ).toStrictEqual([before, added, mine]);
+  });
+
+  it('ほかの段階のおてつだいは、人の筆の上に重ねる', () => {
+    expect(
+      mergeAssist({
+        stage: 'masses',
+        strokes: [before, mine],
+        since: 1,
+        added: [added],
+      }),
+    ).toStrictEqual([before, mine, added]);
   });
 });
