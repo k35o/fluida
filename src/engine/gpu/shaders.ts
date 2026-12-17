@@ -168,6 +168,52 @@ fn fs_mask_scratch(in: Segment) -> @location(0) vec4f {
   return vec4f(reveal, min(height, 1.0), depth, cut);
 }
 
+fn to_oklab(c: vec3f) -> vec3f {
+  let rgb = pow(max(c, vec3f(0.0)), vec3f(2.2));
+  let lms = pow(vec3f(
+    dot(rgb, vec3f(0.4122214708, 0.5363325363, 0.0514459929)),
+    dot(rgb, vec3f(0.2119034982, 0.6806995451, 0.1073969566)),
+    dot(rgb, vec3f(0.0883024619, 0.2817188376, 0.6299787005)),
+  ), vec3f(1.0 / 3.0));
+  return vec3f(
+    dot(lms, vec3f(0.2104542553, 0.7936177850, -0.0040720468)),
+    dot(lms, vec3f(1.9779984951, -2.4285922050, 0.4505937099)),
+    dot(lms, vec3f(0.0259040371, 0.7827717662, -0.8086757660)),
+  );
+}
+
+fn from_oklab(lab: vec3f) -> vec3f {
+  let lms = vec3f(
+    dot(lab, vec3f(1.0, 0.3963377774, 0.2158037573)),
+    dot(lab, vec3f(1.0, -0.1055613458, -0.0638541728)),
+    dot(lab, vec3f(1.0, -0.0894841775, -1.2914855480)),
+  );
+  let cubed = lms * lms * lms;
+  let rgb = vec3f(
+    dot(cubed, vec3f(4.0767416621, -3.3077115913, 0.2309699292)),
+    dot(cubed, vec3f(-1.2684380046, 2.6097574011, -0.3413193965)),
+    dot(cubed, vec3f(-0.0041960863, -0.7034186147, 1.7076147010)),
+  );
+  return pow(clamp(rgb, vec3f(0.0), vec3f(1.0)), vec3f(1.0 / 2.2));
+}
+
+// 色を混ぜた結果。RGB を平均すると、色相の違う絵の具どうしが灰色に寄って
+// 濁るので、OKLab で混ぜ、色相の差が 90 度までなら元の鮮やかさを保つ。
+// sum は OKLab の値と、鮮やかさ（a, b の長さ）を重みつきで足したもの
+fn mixed_paint(sum: vec4f, total: f32) -> vec3f {
+  let lab = sum.xyz / total;
+  let chroma = sum.w / total;
+  let hue = length(lab.yz);
+  let kept = chroma * smoothstep(0.0, 0.7, hue / max(chroma, 1e-5));
+  let ab = select(vec2f(0.0), lab.yz / hue * kept, hue > 1e-5);
+  return from_oklab(vec3f(lab.x, ab));
+}
+
+fn paint_weight(color: vec4f, weight: f32) -> vec4f {
+  let lab = to_oklab(color.rgb / max(color.a, 1e-4));
+  return weight * color.a * vec4f(lab, length(lab.yz));
+}
+
 struct KnifeOutput {
   @location(0) color: vec4f,
   @builtin(frag_depth) depth: f32,
@@ -203,22 +249,27 @@ fn fs_knife(in: Segment) -> KnifeOutput {
   // へらが触れていない所のえのぐが運ばれてくる。
   let back = min(travelled, drag * 2.0);
   let jitter = hash(vec2i(in.position.xy), stroke.seed + 23u);
-  var gathered = vec4f(0.0);
+  var paint = vec4f(0.0);
+  var amount = 0.0;
   var total = 0.0;
   for (var i = 0; i < KNIFE_TAPS; i++) {
     let lag = (f32(i) + jitter) / f32(KNIFE_TAPS) * back;
     let weight = exp(-lag / (drag * 0.6));
-    gathered += weight * textureSampleLevel(snapTexture, linearSampler, (uv - dir * lag) / stroke.extent, 0.0);
+    let tap = textureSampleLevel(snapTexture, linearSampler, (uv - dir * lag) / stroke.extent, 0.0);
+    paint += paint_weight(tap, weight);
+    amount += weight * tap.a;
     total += weight;
   }
-  gathered /= total;
   // 油絵の具は厚いので、薄くのびても透けにくくする
-  let body = smoothstep(0.04, 0.3, gathered.a);
-  let carried = vec4f(gathered.rgb / max(gathered.a, 1e-4) * body, body);
+  let body = smoothstep(0.04, 0.3, amount / total);
 
   let base = textureLoad(snapTexture, vec2i(in.position.xy), 0);
   let carry = mix(0.5, 1.0, smoothstep(0.25, 0.65, load)) * inside;
-  var color = mix(base, carried, carry);
+  let carried = paint_weight(vec4f(mixed_paint(paint, max(amount, 1e-5)), 1.0), carry * body);
+  let kept = paint_weight(base, 1.0 - carry);
+  let alpha = mix(base.a, body, carry);
+  let rgb = mixed_paint(carried + kept, max(carry * body + (1.0 - carry) * base.a, 1e-5));
+  var color = vec4f(rgb * alpha, alpha);
   let ridge = smoothstep(0.78, 0.92, vnoise(vec2f(s * 190.0, 0.5), stroke.seed + 11u)) * inside;
   let groove = smoothstep(0.8, 0.95, vnoise(vec2f(s * 260.0, 0.5), stroke.seed + 19u)) * inside;
   color = vec4f(color.rgb * (1.0 - 0.18 * ridge), color.a);
