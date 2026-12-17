@@ -61,6 +61,12 @@ function startOf(stroke: Stroke | undefined): Point {
   return stroke.points[0];
 }
 
+function span(stroke: Stroke): number {
+  const first = stroke.points[0];
+  const last = stroke.points.at(-1) ?? first;
+  return Math.hypot(last.x - first.x, last.y - first.y);
+}
+
 function direction(stroke: Stroke): number {
   const first = stroke.points[0];
   const last = stroke.points.at(-1) ?? first;
@@ -123,17 +129,34 @@ describe('assistStage', () => {
   });
 
   describe('かたまり', () => {
-    it('人が置いたかたまりを、へらで引きのばす', () => {
+    it('人が置いたかたまりを、へらで引きのばしてから同じ色を置き直す', () => {
       const mass = placed({ x: 0.45, y: 0.5 }, { x: 0.55, y: 0.5 }, 'medium');
 
       const added = assistStage(
         input({ stage: 'masses', mine: [mass], strokes: [mass] }),
       );
 
-      expect(added.map((stroke) => stroke.tool)).toStrictEqual(['knife']);
+      expect(added.map((stroke) => stroke.tool)).toStrictEqual([
+        'knife',
+        'place',
+      ]);
       const start = startOf(added[0]);
-      expect(start.x).toBeCloseTo(0.455, 2);
+      expect(start.x).toBeCloseTo(0.5, 2);
       expect(start.y).toBeCloseTo(0.5, 2);
+      const again = added.filter((stroke) => stroke.tool === 'place');
+      expect(again.map((stroke) => stroke.color)).toStrictEqual([
+        DEFAULT_PALETTE.paints[0],
+      ]);
+      const middle = middleOf(again[0]);
+      expect(Math.hypot(middle.x - 0.5, middle.y - 0.5)).toBeLessThan(0.02);
+    });
+
+    it('かたまりは短く引きのばして、形を残す', () => {
+      const knives = assistStage(input({ stage: 'masses' })).filter(
+        (stroke) => stroke.tool === 'knife',
+      );
+
+      expect(Math.max(...knives.map(span))).toBeLessThanOrEqual(0.2);
     });
 
     it('人が描いていなければ、かたまりを3つ置く', () => {

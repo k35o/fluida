@@ -80,6 +80,7 @@ const CELL = 0.025;
 const MAX_DRAGS = 6;
 
 type Path = [Point, ...Point[]];
+type PlaceStroke = Extract<Stroke, { tool: 'place' }>;
 type Surface = 'painted' | 'bare' | 'outside';
 
 class Brush {
@@ -157,7 +158,7 @@ class Brush {
       return;
     }
     for (const stroke of placed.slice(-MAX_DRAGS)) {
-      this.drag(stroke, this.between(0.3, 0.5));
+      this.drag(stroke, this.between(0.12, 0.18));
     }
   }
 
@@ -171,7 +172,7 @@ class Brush {
       return;
     }
     for (const stroke of placed.slice(-MAX_DRAGS)) {
-      this.drag(stroke, this.between(0.2, 0.35));
+      this.drag(stroke, this.between(0.08, 0.14));
     }
   }
 
@@ -214,25 +215,29 @@ class Brush {
         ),
       );
     }
+    this.pull(size, color, start, this.between(0.12, 0.18));
+  }
+
+  private drag(stroke: PlaceStroke, length: number): void {
+    this.pull(stroke.size, stroke.color, centroid(stroke.points), length);
+  }
+
+  // へらで引いたあとに同じ色を置き直すのは、へらが周りの色と混ぜて
+  // かたまりの芯をぼかすから。芯を残して、引いた跡だけを尾にする
+  private pull(size: Size, color: string, from: Point, length: number): void {
     this.knife(
       size,
       curve(
-        this.offset(start, -length / 2, 0),
-        this.offset(start, this.between(0.3, 0.55), this.between(-0.05, 0.05)),
-        this.between(-0.06, 0.06),
+        from,
+        this.offset(from, length, this.between(-0.03, 0.03)),
+        this.between(-0.03, 0.03),
       ),
     );
-  }
-
-  private drag(stroke: Stroke, length: number): void {
-    const middle = centroid(stroke.points);
-    this.knife(
-      stroke.size,
-      curve(
-        this.offset(middle, -STROKE_RADIUS.place[stroke.size], 0),
-        this.offset(middle, length, this.between(-0.05, 0.05)),
-        this.between(-0.06, 0.06),
-      ),
+    const core = STROKE_RADIUS.place[size] * 0.5;
+    this.place(
+      size,
+      color,
+      curve(this.offset(from, -core, 0), this.offset(from, core, 0), 0),
     );
   }
 
