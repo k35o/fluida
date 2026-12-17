@@ -210,7 +210,7 @@ export function App() {
   };
 
   const handleGuideStart = () => {
-    session.startGuide();
+    session.startGuide(null);
     enterStage(STAGES[0]);
   };
 

@@ -5,6 +5,7 @@ import type { AssistInput } from './assist';
 import { DEFAULT_PALETTE } from './palettes';
 import { shapeExtent } from './shape';
 import type { Point, Stroke } from './stroke';
+import type { Sketch } from './themes';
 
 const SQUARE = shapeExtent('square');
 
@@ -40,6 +41,7 @@ function input(overrides: Partial<AssistInput>): AssistInput {
     strokes: [],
     palette: DEFAULT_PALETTE,
     extent: SQUARE,
+    sketch: null,
     seed: 7,
     ...overrides,
   };
@@ -64,6 +66,15 @@ function direction(stroke: Stroke): number {
   const last = stroke.points.at(-1) ?? first;
   return Math.abs(Math.atan2(last.y - first.y, last.x - first.x));
 }
+
+const SKETCH: Sketch = {
+  angle: Math.PI / 2,
+  masses: [
+    { x: 0.25, y: 0.7 },
+    { x: 0.75, y: 0.3 },
+  ],
+  accent: { x: 0.2, y: 0.2 },
+};
 
 describe('assistStage', () => {
   it('同じ引数からは同じ筆の列ができる', () => {
@@ -180,6 +191,33 @@ describe('assistStage', () => {
       expect(added).toHaveLength(1);
       const start = startOf(added[0]);
       expect(Math.hypot(start.x - 0.4, start.y - 0.3)).toBeLessThan(0.15);
+    });
+  });
+
+  describe('お題の下絵', () => {
+    it('人が塗っていなければ、下絵の向きに帯を引く', () => {
+      const added = assistStage(input({ sketch: SKETCH }));
+
+      expect(added.map((stroke) => direction(stroke) > 1.2)).not.toContain(
+        false,
+      );
+    });
+
+    it('人がかたまりを置いていなければ、下絵の位置に置く', () => {
+      const masses = assistStage(input({ stage: 'masses', sketch: SKETCH }))
+        .filter((stroke) => stroke.tool === 'knife')
+        .map((stroke) => Math.round(startOf(stroke).x * 4) / 4);
+
+      expect(masses).toStrictEqual([0.25, 0.75]);
+    });
+
+    it('人がさし色を置いていなければ、下絵の位置に置く', () => {
+      const accent = assistStage(
+        input({ stage: 'accent', sketch: SKETCH }),
+      ).find((stroke) => stroke.tool === 'place');
+
+      const middle = middleOf(accent);
+      expect(Math.hypot(middle.x - 0.2, middle.y - 0.2)).toBeLessThan(0.05);
     });
   });
 });
