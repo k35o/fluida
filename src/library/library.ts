@@ -160,7 +160,6 @@ export class Library {
     this.show(artwork, id);
   }
 
-  /** 描いていた絵を保存してから、同じ形とえのぐばこで、まっさらな絵を始める */
   /** 描いていた絵を保存してから、frame の形とえのぐばこで空の絵を始める */
   async startNew(frame: Pick<Artwork, 'shape' | 'palette'>): Promise<void> {
     await this.flush();
