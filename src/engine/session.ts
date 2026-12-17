@@ -1,4 +1,6 @@
 import type { Artwork } from './artwork';
+import { assistStage, STAGES } from './assist';
+import type { Stage } from './assist';
 import { generateAuto } from './auto';
 import { hexToRgb } from './color';
 import { Painter } from './gpu/painter';
@@ -35,7 +37,11 @@ export type SessionSnapshot = {
   canUndo: boolean;
   canRedo: boolean;
   isEmpty: boolean;
+  /** 段階ごとに描いているときの、いまの段階。段階で描いていなければ null */
+  stage: Stage | null;
 };
+
+type Guide = { stage: Stage; since: number };
 
 type ActiveStroke = { stroke: Stroke; trace: StrokeTrace; hand: SteadyHand };
 
@@ -52,6 +58,7 @@ export class PaintSession {
   private canvas: HTMLCanvasElement | null = null;
   private status: SessionStatus = 'loading';
   private active: ActiveStroke | null = null;
+  private guide: Guide | null = null;
   private frameId = 0;
   private offscreen: Promise<void> = Promise.resolve();
 
@@ -70,6 +77,7 @@ export class PaintSession {
       canUndo: false,
       canRedo: false,
       isEmpty: artwork.strokes.length === 0,
+      stage: null,
     };
   }
 
@@ -130,6 +138,7 @@ export class PaintSession {
   open(artwork: Artwork): void {
     if (this.exporting) return;
     this.active = null;
+    this.guide = null;
     this.history = openHistory(artwork.strokes);
     this.palette = artwork.palette;
     this.painter?.setPaper(hexToRgb(artwork.palette.paper));
@@ -237,6 +246,53 @@ export class PaintSession {
   clear(): void {
     if (visibleStrokes(this.history).length === 0) return;
     this.replace([]);
+  }
+
+  /** 最初の段階から、段階ごとに描き始める */
+  startGuide(): void {
+    this.guide = {
+      stage: STAGES[0],
+      since: visibleStrokes(this.history).length,
+    };
+    this.updateSnapshot();
+  }
+
+  /** 次の段階に進む。最後の段階の次は、段階をやめる */
+  nextStage(): void {
+    const { guide } = this;
+    if (!guide) return;
+    const next = STAGES[STAGES.indexOf(guide.stage) + 1];
+    this.guide = next
+      ? { stage: next, since: visibleStrokes(this.history).length }
+      : null;
+    this.updateSnapshot();
+  }
+
+  endGuide(): void {
+    this.guide = null;
+    this.updateSnapshot();
+  }
+
+  /**
+   * いまの段階を、この段階で人が描いた筆を生かして仕上げる。足した筆は
+   * もどす 1 回でまとめて消える。足す筆がなければ false
+   */
+  assist(): boolean {
+    const { guide } = this;
+    if (!guide || this.active || this.exporting) return false;
+    const strokes = visibleStrokes(this.history);
+    const added = assistStage({
+      stage: guide.stage,
+      mine: strokes.slice(guide.since),
+      strokes,
+      palette: this.palette,
+      extent: shapeExtent(this.shape),
+      seed: randomSeed(),
+    });
+    if (added.length === 0) return false;
+    this.replace([...strokes, ...added]);
+    this.guide = { ...guide, since: strokes.length + added.length };
+    return true;
   }
 
   /** いまの絵を、おまかせの絵に置き換える */
@@ -426,6 +482,7 @@ export class PaintSession {
       isEmpty:
         visibleStrokes(this.history).length === 0 &&
         !(this.active?.trace.started ?? false),
+      stage: this.guide?.stage ?? null,
     };
     const prev = this.snapshot;
     if (
@@ -435,7 +492,8 @@ export class PaintSession {
       next.revision === prev.revision &&
       next.canUndo === prev.canUndo &&
       next.canRedo === prev.canRedo &&
-      next.isEmpty === prev.isEmpty
+      next.isEmpty === prev.isEmpty &&
+      next.stage === prev.stage
     ) {
       return;
     }
