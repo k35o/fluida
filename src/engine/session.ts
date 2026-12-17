@@ -463,6 +463,13 @@ export class PaintSession {
 
   private edited(): void {
     this.revision += 1;
+    // もどすで筆が減ったら、段階を始めた位置も見えている筆の数までにする。
+    // そうしないと、減ったあとに人が描いた筆が、この段階の筆に数えられない
+    const { guide } = this;
+    if (guide) {
+      const count = visibleStrokes(this.history).length;
+      if (guide.since > count) this.guide = { ...guide, since: count };
+    }
     this.updateSnapshot();
   }
 
