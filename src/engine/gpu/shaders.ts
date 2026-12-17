@@ -106,10 +106,22 @@ fn vs_segment(
 @fragment
 fn fs_mask_place(in: Segment) -> @location(0) vec4f {
   let uv = in.position.xy * stroke.texel;
-  let r = stroke.radius
+  let a = in.ends.xy;
+  let b = in.ends.zw;
+  let dir = direction(a, b);
+  let travelled = (in.start + clamp(dot(uv - a, dir), 0.0, length(b - a))) / stroke.radius;
+  let s = dot(uv - a, vec2f(-dir.y, dir.x)) / stroke.radius;
+
+  let entry = mix(0.6, 1.0, smoothstep(0.0, 2.5, travelled));
+  let r = stroke.radius * entry
     * (0.88 + 0.2 * vnoise(uv * 31.0, stroke.seed) + 0.05 * vnoise(uv * 260.0, stroke.seed + 1u));
-  let d = segment_distance(uv, in.ends.xy, in.ends.zw);
-  return vec4f(1.0 - smoothstep(r - 2.5 * stroke.texel, r, d), 0.0, 0.0, 0.0);
+  let d = segment_distance(uv, a, b);
+  let coverage = 1.0 - smoothstep(r - 2.5 * stroke.texel, r, d);
+
+  let spent = 0.55 * smoothstep(14.0, 40.0, travelled);
+  let bristle = vnoise(vec2f(s * 7.0, travelled * 0.15), stroke.seed + 5u);
+  let dry = smoothstep(spent - 0.08, spent + 0.08, bristle);
+  return vec4f(coverage * mix(1.0, dry, step(0.001, spent)), 0.0, 0.0, 0.0);
 }
 
 const TO_LIGHT = vec2f(-0.7071, -0.7071);
