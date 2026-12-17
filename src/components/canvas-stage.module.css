@@ -1,9 +1,16 @@
 .root {
   --aspect: 1;
+  --reserve: 15rem;
 
-  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 4);
   margin-inline: auto;
   width: 100%;
+
+  &[data-guide='true'] {
+    --reserve: 24rem;
+  }
 
   &[data-shape='portrait'] {
     --aspect: 0.8;
@@ -19,8 +26,12 @@
 
   @media (width >= 64rem) {
     /* デスクトップでは作品全体が一望できる高さに収める */
-    max-width: calc((100dvh - 15rem) * var(--aspect));
+    max-width: calc((100dvh - var(--reserve)) * var(--aspect));
   }
+}
+
+.frame {
+  position: relative;
 }
 
 .canvas {

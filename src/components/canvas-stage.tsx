@@ -1,4 +1,4 @@
-import type { PointerEvent } from 'react';
+import type { PointerEvent, ReactNode } from 'react';
 import { useCallback } from 'react';
 
 import type { PaintSession } from '../engine/session';
@@ -15,6 +15,10 @@ type CanvasStageProps = {
   showWelcome: boolean;
   unsupported: boolean;
   styleForStroke: () => StrokeStyle;
+  /** 段階のカードを下に出すときは true。カードのぶん、キャンバスを小さくする */
+  withGuide: boolean;
+  /** キャンバスの下に、キャンバスと同じ幅で並べるもの */
+  children: ReactNode;
 };
 
 function toPoint(
@@ -37,6 +41,8 @@ export function CanvasStage({
   showWelcome,
   unsupported,
   styleForStroke,
+  withGuide,
+  children,
 }: CanvasStageProps) {
   const attachCanvas = useCallback(
     (node: HTMLCanvasElement | null) => {
@@ -81,40 +87,43 @@ export function CanvasStage({
   };
 
   return (
-    <div className={styles.root} data-shape={shape}>
-      <canvas
-        ref={attachCanvas}
-        aria-label="えのぐあそびのキャンバス。ポインターでえのぐをのせたり、へらでのばしたり、ひっかいたりして描く"
-        className={styles.canvas}
-        style={{ backgroundColor: paper }}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={endStroke}
-        onPointerCancel={endStroke}
-        onLostPointerCapture={endStroke}
-      />
-      <div
-        aria-hidden
-        className={styles.welcome}
-        data-visible={showWelcome && !unsupported}
-      >
-        <p className={styles.welcomeTitle}>
-          えのぐをのせて、へらでのばしてみよう
-        </p>
-        <p className={styles.welcomeNote}>
-          さいごに「ひっかき」で線を入れると、絵がしまる
-        </p>
-      </div>
-      {unsupported ? (
-        <div className={styles.unsupported}>
-          <p className={styles.unsupportedText}>
-            このブラウザでは WebGPU が使えないため、描けません。
+    <div className={styles.root} data-guide={withGuide} data-shape={shape}>
+      <div className={styles.frame}>
+        <canvas
+          ref={attachCanvas}
+          aria-label="えのぐあそびのキャンバス。ポインターでえのぐをのせたり、へらでのばしたり、ひっかいたりして描く"
+          className={styles.canvas}
+          style={{ backgroundColor: paper }}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={endStroke}
+          onPointerCancel={endStroke}
+          onLostPointerCapture={endStroke}
+        />
+        <div
+          aria-hidden
+          className={styles.welcome}
+          data-visible={showWelcome && !unsupported}
+        >
+          <p className={styles.welcomeTitle}>
+            えのぐをのせて、へらでのばしてみよう
           </p>
-          <p className={styles.unsupportedText}>
-            iOS 26 以降の Safari か、Chrome でお試しください。
+          <p className={styles.welcomeNote}>
+            さいごに「ひっかき」で線を入れると、絵がしまる
           </p>
         </div>
-      ) : null}
+        {unsupported ? (
+          <div className={styles.unsupported}>
+            <p className={styles.unsupportedText}>
+              このブラウザでは WebGPU が使えないため、描けません。
+            </p>
+            <p className={styles.unsupportedText}>
+              iOS 26 以降の Safari か、Chrome でお試しください。
+            </p>
+          </div>
+        ) : null}
+      </div>
+      {children}
     </div>
   );
 }
