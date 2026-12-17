@@ -4,6 +4,7 @@ import { seededRandom } from './random';
 import type { Extent } from './shape';
 import { STROKE_RADIUS } from './stroke';
 import type { Point, Size, Stroke } from './stroke';
+import type { Sketch } from './themes';
 
 /** 絵を仕上げる段階。この順に進む */
 export const STAGES = ['ground', 'masses', 'accent', 'scratch'] as const;
@@ -17,6 +18,8 @@ export type AssistInput = {
   strokes: readonly Stroke[];
   palette: Palette;
   extent: Extent;
+  /** お題の下絵。人が描いていない所は、下絵に沿って筆を置く */
+  sketch: Sketch | null;
   seed: number;
 };
 
@@ -71,7 +74,10 @@ class Brush {
   constructor(input: AssistInput) {
     this.input = input;
     this.random = seededRandom(input.seed);
-    const angle = dominantAngle(input.strokes) ?? this.between(-0.25, 0.25);
+    const angle =
+      dominantAngle(input.strokes) ??
+      input.sketch?.angle ??
+      this.between(-0.25, 0.25);
     this.dir = { x: Math.cos(angle), y: Math.sin(angle) };
     this.normal = { x: -this.dir.y, y: this.dir.x };
     const { width, height } = input.extent;
@@ -121,8 +127,11 @@ class Brush {
   masses(): void {
     const placed = this.mine('place');
     if (placed.length === 0) {
-      for (let i = 0; i < 3; i++) {
-        this.blob('large', this.nextPaint(), 0.12, this.somewhereInside());
+      const spots = this.input.sketch
+        ? this.input.sketch.masses.map((spot) => this.scaled(spot))
+        : [0, 1, 2].map(() => this.somewhereInside());
+      for (const spot of spots) {
+        this.blob('large', this.nextPaint(), 0.12, spot);
       }
       return;
     }
@@ -134,7 +143,10 @@ class Brush {
   accent(): void {
     const placed = this.mine('place');
     if (placed.length === 0) {
-      this.blob('medium', this.input.palette.accent, 0.06, this.accentSpot());
+      const spot = this.input.sketch
+        ? this.scaled(this.input.sketch.accent)
+        : this.accentSpot();
+      this.blob('medium', this.input.palette.accent, 0.06, spot);
       return;
     }
     for (const stroke of placed.slice(-MAX_DRAGS)) {
@@ -296,6 +308,11 @@ class Brush {
       x: origin.x + this.dir.x * along + this.normal.x * across,
       y: origin.y + this.dir.y * along + this.normal.y * across,
     };
+  }
+
+  private scaled(spot: Point): Point {
+    const { width, height } = this.input.extent;
+    return { x: spot.x * width, y: spot.y * height };
   }
 
   private somewhereInside(): Point {

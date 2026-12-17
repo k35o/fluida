@@ -21,6 +21,7 @@ import { SteadyHand } from './steady-hand';
 import type { Point, Stroke, StrokeStyle } from './stroke';
 import { drawBatch, traceFor } from './stroke-draw';
 import type { StrokeTrace } from './stroke-trace';
+import type { Sketch } from './themes';
 import { pointsAt, videoSize } from './video';
 
 const LARGE_LONG_EDGE = 4096;
@@ -39,9 +40,11 @@ export type SessionSnapshot = {
   isEmpty: boolean;
   /** 段階ごとに描いているときの、いまの段階。段階で描いていなければ null */
   stage: Stage | null;
+  /** 段階ごとに描いているときの、お題の下絵 */
+  sketch: Sketch | null;
 };
 
-type Guide = { stage: Stage; since: number };
+type Guide = { stage: Stage; since: number; sketch: Sketch | null };
 
 type ActiveStroke = { stroke: Stroke; trace: StrokeTrace; hand: SteadyHand };
 
@@ -78,6 +81,7 @@ export class PaintSession {
       canRedo: false,
       isEmpty: artwork.strokes.length === 0,
       stage: null,
+      sketch: null,
     };
   }
 
@@ -248,11 +252,12 @@ export class PaintSession {
     this.replace([]);
   }
 
-  /** 最初の段階から、段階ごとに描き始める */
-  startGuide(): void {
+  /** 最初の段階から、段階ごとに描き始める。sketch はお題の下絵 */
+  startGuide(sketch: Sketch | null): void {
     this.guide = {
       stage: STAGES[0],
       since: visibleStrokes(this.history).length,
+      sketch,
     };
     this.updateSnapshot();
   }
@@ -263,7 +268,7 @@ export class PaintSession {
     if (!guide) return;
     const next = STAGES[STAGES.indexOf(guide.stage) + 1];
     this.guide = next
-      ? { stage: next, since: visibleStrokes(this.history).length }
+      ? { ...guide, stage: next, since: visibleStrokes(this.history).length }
       : null;
     this.updateSnapshot();
   }
@@ -287,6 +292,7 @@ export class PaintSession {
       strokes,
       palette: this.palette,
       extent: shapeExtent(this.shape),
+      sketch: guide.sketch,
       seed: randomSeed(),
     });
     if (added.length === 0) return false;
@@ -490,6 +496,7 @@ export class PaintSession {
         visibleStrokes(this.history).length === 0 &&
         !(this.active?.trace.started ?? false),
       stage: this.guide?.stage ?? null,
+      sketch: this.guide?.sketch ?? null,
     };
     const prev = this.snapshot;
     if (
@@ -500,7 +507,8 @@ export class PaintSession {
       next.canUndo === prev.canUndo &&
       next.canRedo === prev.canRedo &&
       next.isEmpty === prev.isEmpty &&
-      next.stage === prev.stage
+      next.stage === prev.stage &&
+      next.sketch === prev.sketch
     ) {
       return;
     }

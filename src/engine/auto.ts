@@ -23,6 +23,7 @@ export function generateAuto(
         strokes,
         palette,
         extent,
+        sketch: null,
         seed: Math.floor(random() * 2 ** 32),
       }),
     );

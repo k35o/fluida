@@ -1,5 +1,5 @@
 import { Button, Card, Separator, SparklesIcon } from '@k8ordo/ui';
-import { Layers } from 'lucide-react';
+import { Lightbulb } from 'lucide-react';
 
 import type { InkChoice, Palette, PaletteColors } from '../engine/palettes';
 import type { Shape } from '../engine/shape';
@@ -89,11 +89,11 @@ export function ControlPanel({
             disabled={guiding}
             fullWidth
             size="md"
-            startIcon={<Layers aria-hidden size={16} />}
+            startIcon={<Lightbulb aria-hidden size={16} />}
             variant="outline"
             onClick={onGuide}
           >
-            いっしょに描く
+            お題で描く
           </Button>
           <Button
             color="primary"
