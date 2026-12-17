@@ -39,7 +39,7 @@ describe('generateAuto', () => {
         new Set([...DEFAULT_PALETTE.paints, DEFAULT_PALETTE.accent]),
       ),
     ).toBe(true);
-    expect(colors.filter((color) => color === '#e0a526')).toHaveLength(2);
+    expect(colors.filter((color) => color === '#e0a526')).toHaveLength(3);
   });
 
   it('ひっかきは、えのぐばこのいちばん暗い色と明るい色で引く', () => {
