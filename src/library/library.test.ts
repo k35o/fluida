@@ -139,7 +139,7 @@ describe('Library', () => {
     const { canvas, library } = setup();
     await library.start();
     canvas.draw(1);
-    await library.startNew();
+    await library.startNew({ shape: 'square', palette: DEFAULT_PALETTE });
     expect(canvas.artwork().strokes).toStrictEqual([]);
 
     canvas.draw(2);
@@ -154,7 +154,7 @@ describe('Library', () => {
     const { canvas, library } = setup();
     await library.start();
     canvas.draw(1);
-    await library.startNew();
+    await library.startNew({ shape: 'square', palette: DEFAULT_PALETTE });
     canvas.draw(2);
     await library.open('artwork-1');
 

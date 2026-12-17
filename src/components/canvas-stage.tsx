@@ -1,10 +1,13 @@
 import type { PointerEvent, ReactNode } from 'react';
 import { useCallback } from 'react';
 
+import type { Stage } from '../engine/assist';
 import type { PaintSession } from '../engine/session';
 import { shapeExtent } from '../engine/shape';
 import type { Extent, Shape } from '../engine/shape';
 import type { Point, StrokeStyle } from '../engine/stroke';
+import type { Sketch } from '../engine/themes';
+import { SketchOverlay } from './sketch-view';
 
 import styles from './canvas-stage.module.css';
 
@@ -15,8 +18,10 @@ type CanvasStageProps = {
   showWelcome: boolean;
   unsupported: boolean;
   styleForStroke: () => StrokeStyle;
-  /** 段階のカードを下に出すときは true。カードのぶん、キャンバスを小さくする */
-  withGuide: boolean;
+  /** 段階ごとに描いているときの段階。カードのぶん、キャンバスを小さくする */
+  stage: Stage | null;
+  /** お題の下絵。段階ごとに、その段階で描く所を重ねて見せる */
+  sketch: Sketch | null;
   /** キャンバスの下に、キャンバスと同じ幅で並べるもの */
   children: ReactNode;
 };
@@ -41,7 +46,8 @@ export function CanvasStage({
   showWelcome,
   unsupported,
   styleForStroke,
-  withGuide,
+  stage,
+  sketch,
   children,
 }: CanvasStageProps) {
   const attachCanvas = useCallback(
@@ -87,7 +93,7 @@ export function CanvasStage({
   };
 
   return (
-    <div className={styles.root} data-guide={withGuide} data-shape={shape}>
+    <div className={styles.root} data-guide={stage !== null} data-shape={shape}>
       <div className={styles.frame}>
         <canvas
           ref={attachCanvas}
@@ -100,6 +106,9 @@ export function CanvasStage({
           onPointerCancel={endStroke}
           onLostPointerCapture={endStroke}
         />
+        {stage && sketch ? (
+          <SketchOverlay shape={shape} sketch={sketch} stage={stage} />
+        ) : null}
         <div
           aria-hidden
           className={styles.welcome}

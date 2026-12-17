@@ -1,0 +1,29 @@
+.overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-2xl);
+  pointer-events: none;
+}
+
+.guide {
+  fill: none;
+  stroke: white;
+  stroke-dasharray: 8 7;
+  stroke-linecap: round;
+  stroke-opacity: 0.85;
+  stroke-width: 2.5;
+  filter: drop-shadow(0 0 2px rgb(0 0 0 / 0.55));
+  vector-effect: non-scaling-stroke;
+}
+
+.preview {
+  display: block;
+  margin-inline: auto;
+  max-height: 14rem;
+  width: auto;
+  height: 14rem;
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-md);
+}

@@ -8,6 +8,7 @@ import { ExportDialog } from './components/export-dialog';
 import { Gallery } from './components/gallery';
 import { GuideCard } from './components/guide-card';
 import { STAGE_GUIDES } from './components/stage-guides';
+import { ThemeDialog } from './components/theme-dialog';
 import { decodeArtwork, encodeArtwork } from './engine/artwork';
 import { STAGES } from './engine/assist';
 import type { Stage } from './engine/assist';
@@ -22,6 +23,8 @@ import {
 import type { InkChoice, PaletteColors } from './engine/palettes';
 import { PaintSession } from './engine/session';
 import type { Size, StrokeStyle, Tool } from './engine/stroke';
+import { THEMES } from './engine/themes';
+import type { Theme } from './engine/themes';
 import { downloadBlob } from './helpers/share-file';
 import { timestamp } from './helpers/timestamp';
 import { useCustomPalette } from './hooks/use-custom-palette';
@@ -64,6 +67,7 @@ export function App() {
   const [size, setSize] = useState<Size>('medium');
   const [ink, setInk] = useState<InkChoice>('auto');
   const [galleryOpen, setGalleryOpen] = useState(false);
+  const [themeIndex, setThemeIndex] = useState<number | null>(null);
   const inkCursor = useRef(0);
 
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
@@ -154,9 +158,24 @@ export function App() {
     }
   };
 
+  const openThemes = () => {
+    setThemeIndex(Math.floor(Math.random() * THEMES.length));
+  };
+
   const handleNew = async () => {
     setGalleryOpen(false);
-    await library.startNew();
+    await library.startNew({ shape: snapshot.shape, palette });
+    openThemes();
+  };
+
+  const handleThemeDraw = async (theme: Theme) => {
+    setThemeIndex(null);
+    await library.startNew({
+      shape: theme.shape,
+      palette: findPalette(theme.paletteId),
+    });
+    session.startGuide(theme.sketch);
+    enterStage(STAGES[0]);
   };
 
   const handleExport = async (id: string) => {
@@ -207,11 +226,6 @@ export function App() {
     setTool(guide.tool);
     setSize(guide.size);
     setInk(guide.ink);
-  };
-
-  const handleGuideStart = () => {
-    session.startGuide(null);
-    enterStage(STAGES[0]);
   };
 
   const handleNextStage = (stage: Stage) => {
@@ -298,11 +312,13 @@ export function App() {
               showWelcome={
                 snapshot.isEmpty &&
                 !snapshot.canUndo &&
+                snapshot.stage === null &&
                 shelf.status !== 'loading'
               }
               styleForStroke={styleForStroke}
               unsupported={snapshot.status === 'unsupported'}
-              withGuide={snapshot.stage !== null}
+              sketch={snapshot.sketch}
+              stage={snapshot.stage}
             >
               {snapshot.stage ? (
                 <GuideCard
@@ -329,7 +345,7 @@ export function App() {
               shapeLocked={!snapshot.isEmpty}
               guiding={snapshot.stage !== null}
               onAuto={handleAuto}
-              onGuide={handleGuideStart}
+              onGuide={openThemes}
               onShapeChange={(shape) => {
                 session.setShape(shape);
               }}
@@ -355,6 +371,18 @@ export function App() {
         }}
         onShare={() => {
           void exporter.share();
+        }}
+      />
+      <ThemeDialog
+        index={themeIndex}
+        onClose={() => {
+          setThemeIndex(null);
+        }}
+        onDraw={(theme) => {
+          void handleThemeDraw(theme);
+        }}
+        onShuffle={() => {
+          setThemeIndex((index) => (index ?? 0) + 1);
         }}
       />
       <Gallery

@@ -161,15 +161,18 @@ export class Library {
   }
 
   /** 描いていた絵を保存してから、同じ形とえのぐばこで、まっさらな絵を始める */
-  async startNew(): Promise<void> {
+  /** 描いていた絵を保存してから、frame の形とえのぐばこで空の絵を始める */
+  async startNew(frame: Pick<Artwork, 'shape' | 'palette'>): Promise<void> {
     await this.flush();
-    const { shape, palette } = this.canvas.artwork();
-    this.show({ shape, palette, strokes: [] }, null);
+    this.show({ ...frame, strokes: [] }, null);
   }
 
   async remove(id: string): Promise<void> {
     const store = this.requireStore();
-    if (id === this.snapshot.currentId) await this.startNew();
+    if (id === this.snapshot.currentId) {
+      const { shape, palette } = this.canvas.artwork();
+      await this.startNew({ shape, palette });
+    }
     await this.enqueue(async () => {
       await store.delete(id);
       this.removeSummary(id);
