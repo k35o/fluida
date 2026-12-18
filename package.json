@@ -13,6 +13,7 @@
     "test:watch": "vp test",
     "typecheck": "better-css-modules generate && tsc --noEmit && tsc --noEmit -p service-worker",
     "check": "better-css-modules generate && vp check && better-css-modules check",
+    "check:fast": "pnpm check && pnpm typecheck && pnpm test",
     "check:write": "better-css-modules generate && vp check --fix"
   },
   "dependencies": {
